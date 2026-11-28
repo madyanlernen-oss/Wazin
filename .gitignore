@@ -5,8 +5,11 @@ node_modules/
 dist/
 build/
 coverage/
+.vercel/
+.netlify/
 
-# OS and logs
+# Scratch & local artifacts
+scratch/
 .DS_Store
 *.log
 npm-debug.log*
@@ -17,5 +20,8 @@ yarn-error.log*
 .env
 .env.local
 .env.*.local
+.env.*
 .env*
+*.pem
+*.key
 !.env.example
