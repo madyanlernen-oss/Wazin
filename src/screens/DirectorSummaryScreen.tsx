@@ -24,15 +24,22 @@ import {
   UserProfile,
 } from '../types/lifeBalance';
 import { isolateNumbersInText, isolateNumbersForPlainText } from '../components/FormattedChatMessage';
+import { DataOriginBadge } from '../components/DataOriginBadge';
+import { isDemoModeActive } from '../utils/demoMode';
 import {
   reconcileDirectorReportWithScores,
   formatDirectorReportForArabicPdf,
   getDomainArabicName,
 } from '../utils/arabicDomainLabels';
-import { loadChatHistoryFromStorage, WAZAN_CHAT_HISTORY_KEY } from '../utils/storage';
+import { computeCanonicalBalanceSummary } from '../utils/lifeBalanceMetrics';
+import {
+  loadChatHistoryFromStorage,
+  WAZAN_CHAT_HISTORY_KEY,
+} from '../utils/storage';
 import {
   generateEvidenceGroundedDirectorReport,
   reconcileSectionQuadrantsAndHabits,
+  syncOrRefreshDirectorReport,
 } from '../utils/directorEvidenceSynthesizer';
 import { isConfirmationOrMetaUtterance } from '../utils/dialogueDeduplication';
 import { mapDomainNameToAreaId } from '../utils/eisenhowerAgent';
@@ -41,6 +48,7 @@ import { addGoalToThirtyDayPlanStorage } from '../utils/thirtyDayPlanGenerator';
 interface DirectorSummaryScreenProps {
   userProfile: UserProfile | null;
   scores: Record<LifeAreaId, number>;
+  completedAdvisors?: LifeAreaId[];
   answers: Record<string, any>;
   goals: Record<LifeAreaId, string[]>;
   report: DirectorSummaryReport | null;
@@ -54,6 +62,7 @@ interface DirectorSummaryScreenProps {
     quadrant?: EisenhowerQuadrant
   ) => void;
   onAddThirtyDayPlanGoal?: (title: string, areaId: LifeAreaId) => any;
+  isDemoMode?: boolean;
   theme?: 'light' | 'dark';
   embedded?: boolean;
 }
@@ -95,6 +104,7 @@ function resolveQuadrantEnum(labelOrCode?: string): EisenhowerQuadrant {
 export const DirectorSummaryScreen: React.FC<DirectorSummaryScreenProps> = ({
   userProfile,
   scores,
+  completedAdvisors,
   answers,
   goals,
   report,
@@ -103,9 +113,11 @@ export const DirectorSummaryScreen: React.FC<DirectorSummaryScreenProps> = ({
   onNavigateToThirtyDayPlan,
   onAddEisenhowerGoal,
   onAddThirtyDayPlanGoal,
+  isDemoMode,
   theme: _theme = 'light',
   embedded = false,
 }) => {
+  const effectiveDemoMode = isDemoMode ?? isDemoModeActive();
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -173,6 +185,7 @@ export const DirectorSummaryScreen: React.FC<DirectorSummaryScreenProps> = ({
       const groundedBaseline = generateEvidenceGroundedDirectorReport({
         userProfile,
         scores,
+        completedAdvisors,
         answers,
         goals,
         conversationHistories,
@@ -198,7 +211,8 @@ export const DirectorSummaryScreen: React.FC<DirectorSummaryScreenProps> = ({
           },
           isStudentProfile
         ),
-        scores
+        scores,
+        completedAdvisors
       );
 
       onSaveReport(generatedReport);
@@ -208,6 +222,7 @@ export const DirectorSummaryScreen: React.FC<DirectorSummaryScreenProps> = ({
         generateEvidenceGroundedDirectorReport({
           userProfile,
           scores,
+          completedAdvisors,
           answers,
           goals,
           conversationHistories,
@@ -215,7 +230,8 @@ export const DirectorSummaryScreen: React.FC<DirectorSummaryScreenProps> = ({
           advisorSummaries,
           focusArea: userProfile?.currentFocus,
         }),
-        scores
+        scores,
+        completedAdvisors
       );
       onSaveReport(fallbackReport);
     } finally {
@@ -223,59 +239,41 @@ export const DirectorSummaryScreen: React.FC<DirectorSummaryScreenProps> = ({
     }
   };
 
-  // Enrich and reconcile cached/saved reports cleanly across all 6 global audit rules
+  // Enrich and reconcile cached/saved reports cleanly across all global audit rules & re-evaluations
   const enrichedReport = useMemo(() => {
     if (!report) return null;
-    const isStudentProfile = String(
-      userProfile?.employmentStatus || userProfile?.workStatus || ''
-    ).includes('طالب');
     const { conversationHistories, stationInsights } = readLocalStationContext();
-    const grounded = generateEvidenceGroundedDirectorReport({
+    return syncOrRefreshDirectorReport(report, {
       userProfile,
       scores,
+      completedAdvisors,
       answers,
       goals,
       conversationHistories,
       stationInsights,
       focusArea: userProfile?.currentFocus,
     });
-    return reconcileDirectorReportWithScores(
-      reconcileSectionQuadrantsAndHabits(
-        {
-          ...grounded,
-          ...report,
-          overallBalanceScore: report.overallBalanceScore ?? grounded.overallBalanceScore,
-          rootCauseChain: report.rootCauseChain || grounded.rootCauseChain,
-          domainBreakdown:
-            Array.isArray(report.domainBreakdown) && report.domainBreakdown.length >= 8
-              ? report.domainBreakdown
-              : grounded.domainBreakdown,
-          readyToPromoteQueue:
-            Array.isArray(report.readyToPromoteQueue) && report.readyToPromoteQueue.length > 0
-              ? report.readyToPromoteQueue
-              : grounded.readyToPromoteQueue,
-        },
-        isStudentProfile
-      ),
-      scores
-    );
-  }, [report, userProfile, scores, answers, goals]);
+  }, [report, userProfile, scores, completedAdvisors, answers, goals]);
 
   const pdfReportPayload = enrichedReport
     ? formatDirectorReportForArabicPdf(enrichedReport, scores, userProfile?.name)
     : null;
   const localizedReport = (pdfReportPayload?.report || null) as DirectorSummaryReport | null;
 
+  const canonicalSummary = useMemo(
+    () => computeCanonicalBalanceSummary(scores, completedAdvisors),
+    [scores, completedAdvisors]
+  );
+
   const computedOverallScore = useMemo(() => {
+    if (canonicalSummary.evaluatedCount > 0) {
+      return canonicalSummary.averageScoreFormatted;
+    }
     if (localizedReport?.overallBalanceScore && localizedReport.overallBalanceScore > 0) {
       return Number(localizedReport.overallBalanceScore).toFixed(1);
     }
-    const vals = Object.values(scores || {})
-      .map((v) => Number(v))
-      .filter((v) => Number.isFinite(v) && v > 0);
-    if (vals.length === 0) return '0.0';
-    return (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
-  }, [localizedReport, scores]);
+    return '0.0';
+  }, [canonicalSummary, localizedReport]);
 
   const handlePromoteToEisenhower = (
     key: string,
@@ -417,7 +415,7 @@ ${queueText}
                 {copied ? (
                   <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
+                  <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
                 )}
                 <span>{copied ? 'تم النسخ' : 'نسخ التقرير'}</span>
               </button>
@@ -425,10 +423,10 @@ ${queueText}
               <button
                 type="button"
                 onClick={handlePrint}
-                className="px-3 py-2 rounded-xl bg-white dark:bg-[#0E1D24] border border-[#E2E8F0] dark:border-[#1E343F] hover:bg-slate-50 dark:hover:bg-[#162734] text-[#475569] dark:text-[#94A3B8] hover:text-[#0F172A] dark:hover:text-[#F1F5F9] text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
+                className="px-3 py-2 rounded-xl bg-white dark:bg-[#0E1D24] border border-[#E2E8F0] dark:border-[#1E343F] hover:bg-slate-50 dark:hover:bg-[#162734] text-[#475569] dark:text-slate-200 hover:text-[#0F172A] dark:hover:text-[#F1F5F9] text-xs font-semibold flex items-center gap-1.5 transition-all shadow-2xs cursor-pointer"
                 title="طباعة أو تصدير التقرير بصيغة PDF"
               >
-                <Printer className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" />
+                <Printer className="w-3.5 h-3.5 text-slate-500 dark:text-slate-300" />
                 <span>تصدير PDF / طباعة</span>
               </button>
             </>
@@ -465,11 +463,16 @@ ${queueText}
                 <h1 className="text-2xl font-black text-[#0F172A] dark:text-[#F1F5F9]">
                   المنسق العام للتوازن الذكي
                 </h1>
-                <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#0F6E6E]/10 dark:bg-cyan-950/50 text-[#0F6E6E] dark:text-[#22D3EE] border border-[#0F6E6E]/20 dark:border-cyan-800/40">
-                  تركيب مبني على حواراتك الفعلية
-                </span>
+                <DataOriginBadge
+                  variant={effectiveDemoMode ? 'demo' : 'live_earned'}
+                  label={
+                    effectiveDemoMode
+                      ? 'وضع المحكّمين • عرض تجريبي استرشادي'
+                      : 'تركيب مبني على حواراتك الفعلية'
+                  }
+                />
               </div>
-              <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-1 max-w-xl leading-relaxed">
+              <p className="text-xs text-[#475569] dark:text-slate-300 font-medium mt-1.5 max-w-xl leading-relaxed">
                 تحليل استراتيجي عميق يربط إجاباتك وتوصياتك عبر المحطات الثمانية في سلسلة أسباب واضحة، ويحوّلها إلى مهام قابلة للترقية مباشرة لخطة الـ 30 يوماً ومصفوفة أيزنهاور.
               </p>
             </div>
@@ -478,7 +481,7 @@ ${queueText}
           {localizedReport && (
             <div className="bg-[#F7F6F2] dark:bg-[#071318] border border-[#E2E8F0] dark:border-[#1E343F] rounded-2xl p-4 text-right self-start md:self-auto shadow-xs transition-colors min-w-[200px]">
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[10px] text-[#475569] dark:text-[#94A3B8] font-semibold">
+                <span className="text-[11px] text-[#475569] dark:text-slate-300 font-semibold">
                   معدل التوازن العام
                 </span>
                 <span dir="ltr" className="text-sm font-black text-[#0F6E6E] dark:text-[#22D3EE] font-mono">
@@ -550,7 +553,7 @@ ${queueText}
                   <Compass className="w-5 h-5 text-[#0F6E6E] dark:text-[#22D3EE]" />
                   <span>2. التحليل الدقيق للجوانب الثمانية من واقع جلساتك</span>
                 </h2>
-                <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-1">
+                <p className="text-xs text-[#475569] dark:text-slate-300 font-medium leading-relaxed mt-1">
                   قراءة تفصيلية لما صرّحت به في كل محطة مع أثره المتقاطع ومهمة عملية قابلة للترقية الفورية
                 </p>
               </div>
@@ -594,7 +597,7 @@ ${queueText}
                           </div>
                           <div>
                             <span className="font-bold text-slate-700 dark:text-slate-200">الأثر المتقاطع: </span>
-                            <span className="text-[#475569] dark:text-slate-400">
+                            <span className="text-[#475569] dark:text-slate-300">
                               {isolateNumbersInText(item.crossDomainImpact)}
                             </span>
                           </div>
@@ -708,7 +711,7 @@ ${queueText}
                 <Zap className="w-5 h-5 text-[#bd9240]" />
                 <span>4. العادات المحورية ذات الأثر المضاعف</span>
               </h2>
-              <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-1">
+              <p className="text-xs text-[#475569] dark:text-slate-300 font-medium leading-relaxed mt-1">
                 عادات عملية مصممة على جدولة يومك لرفع عدة جوانب معاً من واقع ما ذكرته في جلساتك
               </p>
             </div>
@@ -720,7 +723,7 @@ ${queueText}
                   className="bg-[#F7F6F2] dark:bg-[#071318] border border-[#E2E8F0] dark:border-[#1E343F] rounded-2xl p-5 flex flex-col justify-between space-y-3 shadow-xs h-full transition-colors"
                 >
                   <div className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#475569] dark:text-[#94A3B8]">
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#475569] dark:text-slate-300">
                       <span className="font-black text-[#0F6E6E] dark:text-[#22D3EE]">
                         عادة محورية <span dir="ltr" className="font-mono [unicode-bidi:isolate]">{idx + 1}</span>
                       </span>
@@ -744,7 +747,7 @@ ${queueText}
                   </div>
 
                   <div className="pt-2.5 border-t border-[#E2E8F0] dark:border-[#1E343F] flex flex-wrap items-center gap-1.5 mt-auto">
-                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                    <span className="text-[10px] font-bold text-slate-600 dark:text-slate-300">
                       الجوانب المرفوعة:
                     </span>
                     {(habit.targetDomains || []).map((dom, dIdx) => (
@@ -771,7 +774,7 @@ ${queueText}
                       <Grid className="w-5 h-5 text-[#0F6E6E] dark:text-[#22D3EE]" />
                       <span>5. قائمة المهام الجاهزة للترقية (خطة 30 يوماً ومصفوفة أيزنهاور)</span>
                     </h2>
-                    <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-1">
+                    <p className="text-xs text-[#475569] dark:text-slate-300 font-medium leading-relaxed mt-1">
                       أهم المهام ذات الأثر الأعلى المستخلصة من جوانبك الثمانية، مصنفة إلى Q1 و Q2 وجاهزة للإضافة الفورية
                     </p>
                   </div>

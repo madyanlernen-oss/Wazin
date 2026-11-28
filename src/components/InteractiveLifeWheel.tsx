@@ -830,7 +830,7 @@ export const InteractiveLifeWheel: React.FC<InteractiveLifeWheelProps> = ({
                 >
                   <span className="text-base block" aria-hidden="true">{domain.avatarSvg}</span>
                   <span
-                    className="text-xs font-black truncate block mt-0.5"
+                    className="text-[11px] font-black leading-tight whitespace-normal break-words block mt-0.5"
                     style={{ color: isItemActive ? getAccentColor(domain) : undefined }}
                   >
                     {domain.name.replace('الجانب ', '')}

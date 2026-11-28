@@ -20,301 +20,27 @@ import { ADVISORS_LIST } from '../data/advisorsData';
 import { OverlappingRadarChart } from '../components/OverlappingRadarChart';
 import { LifeAreaId, UserProfile } from '../types/lifeBalance';
 import { isolateNumbersInText } from '../components/FormattedChatMessage';
+import { DataOriginBadge, DataStateBanner } from '../components/DataOriginBadge';
 import { localizeDomainText } from '../utils/arabicDomainLabels';
+import {
+  buildUnifiedAnalyticsDataset,
+  computeCanonicalBalanceSummary,
+  UnifiedAnalyticsDataset,
+  UnifiedAnalyticsPeriodItem,
+} from '../utils/lifeBalanceMetrics';
 
-// Historical Years Data
-interface PeriodItem {
-  id: string;
-  name: string;
-  subtitle: string;
-  averageScore: number;
-  scores: Record<LifeAreaId, number>;
-  completedHabits: number;
-  notes: string;
-}
-
-const AVAILABLE_YEARS: PeriodItem[] = [
-  {
-    id: 'y2023',
-    name: 'عام 2023',
-    subtitle: 'مرحلة التأسيس والبدايات',
-    averageScore: 4.8,
-    completedHabits: 140,
-    notes: 'تحديات كبرى في إدارة الوقت والإنفاق المالي وقلة النوم',
-    scores: {
-      spiritual: 6.0,
-      financial: 4.2,
-      career: 5.5,
-      personal: 4.5,
-      learning: 5.0,
-      family: 5.8,
-      social: 4.0,
-      health: 3.4,
-    },
-  },
-  {
-    id: 'y2024',
-    name: 'عام 2024',
-    subtitle: 'مرحلة الاستيقاظ والتعديل',
-    averageScore: 5.9,
-    completedHabits: 220,
-    notes: 'بداية استقرار مالي واكتساب عادة المشي وقراءة الكتب',
-    scores: {
-      spiritual: 7.2,
-      financial: 5.6,
-      career: 6.2,
-      personal: 5.8,
-      learning: 6.4,
-      family: 6.5,
-      social: 5.2,
-      health: 4.3,
-    },
-  },
-  {
-    id: 'y2025',
-    name: 'عام 2025',
-    subtitle: 'مرحلة البناء والنمو المستمر',
-    averageScore: 7.1,
-    completedHabits: 310,
-    notes: 'نقلة نوعية في الجانب المهني والتعليمي والسكينة الروحية',
-    scores: {
-      spiritual: 8.2,
-      financial: 7.0,
-      career: 7.6,
-      personal: 7.2,
-      learning: 7.8,
-      family: 7.6,
-      social: 6.5,
-      health: 6.0,
-    },
-  },
-  {
-    id: 'y2026',
-    name: 'عام 2026 (العام الحالي)',
-    subtitle: 'مرحلة التناغم والإنتاجية العميقة',
-    averageScore: 8.2,
-    completedHabits: 398,
-    notes: 'تكامل بين كل المجالات ووصول مؤشر التوازن لـ 8.2/10',
-    scores: {
-      spiritual: 8.9,
-      financial: 8.4,
-      career: 8.7,
-      personal: 8.3,
-      learning: 8.5,
-      family: 8.6,
-      social: 8.0,
-      health: 8.1,
-    },
-  },
-  {
-    id: 'y2027_proj',
-    name: 'عام 2027 (المستهدف)',
-    subtitle: 'الريادة والأثر المجتمعي الشامل',
-    averageScore: 9.0,
-    completedHabits: 480,
-    notes: 'تحقيق الاستقلال المالي والريادة والمحافظة على اللياقة التامة',
-    scores: {
-      spiritual: 9.5,
-      financial: 9.2,
-      career: 9.3,
-      personal: 9.0,
-      learning: 9.1,
-      family: 9.2,
-      social: 8.8,
-      health: 8.9,
-    },
-  },
-];
-
-const AVAILABLE_MONTHS: PeriodItem[] = [
-  {
-    id: 'm_2026_07',
-    name: 'يوليو 2026',
-    subtitle: 'شهر الصيف والنادي الرياضي',
-    averageScore: 7.4,
-    completedHabits: 38,
-    notes: 'التركيز على اللياقة البدنية والأنشطة العائلية',
-    scores: {
-      spiritual: 8.4,
-      financial: 6.8,
-      career: 7.5,
-      personal: 7.7,
-      learning: 7.9,
-      family: 8.0,
-      social: 7.4,
-      health: 7.2,
-    },
-  },
-  {
-    id: 'm_2026_08',
-    name: 'أغسطس 2026',
-    subtitle: 'شهر الترقية المهنية',
-    averageScore: 7.6,
-    completedHabits: 41,
-    notes: 'انطلاقة مسار قيادي جديد وتطوير المهارات',
-    scores: {
-      spiritual: 8.0,
-      financial: 7.8,
-      career: 8.4,
-      personal: 7.8,
-      learning: 8.1,
-      family: 7.8,
-      social: 7.5,
-      health: 7.3,
-    },
-  },
-  {
-    id: 'm_2026_09',
-    name: 'سبتمبر 2026',
-    subtitle: 'شهر الاستقرار والدراسة',
-    averageScore: 7.8,
-    completedHabits: 39,
-    notes: 'التزام دورة مكثفة وتنظيم جدول القراءة',
-    scores: {
-      spiritual: 8.5,
-      financial: 8.0,
-      career: 8.3,
-      personal: 8.0,
-      learning: 8.4,
-      family: 8.1,
-      social: 7.2,
-      health: 7.5,
-    },
-  },
-  {
-    id: 'm_2026_10',
-    name: 'أكتوبر 2026',
-    subtitle: 'شهر التوازن النوعي',
-    averageScore: 8.0,
-    completedHabits: 44,
-    notes: 'دخول مؤشر التوازن لمستوى 8.0 مع انضباط العادات',
-    scores: {
-      spiritual: 8.8,
-      financial: 8.2,
-      career: 8.5,
-      personal: 8.2,
-      learning: 8.3,
-      family: 8.4,
-      social: 7.8,
-      health: 7.8,
-    },
-  },
-  {
-    id: 'm_2026_11',
-    name: 'نوفمبر 2026',
-    subtitle: 'الشهر الحالي (ذروة الأداء)',
-    averageScore: 8.2,
-    completedHabits: 46,
-    notes: 'تناغم غير مسبوق بين الصفاء الروحي والإنجاز المهني',
-    scores: {
-      spiritual: 8.9,
-      financial: 8.4,
-      career: 8.7,
-      personal: 8.3,
-      learning: 8.5,
-      family: 8.6,
-      social: 8.0,
-      health: 8.1,
-    },
-  },
-];
-
-const AVAILABLE_WEEKS: PeriodItem[] = [
-  {
-    id: 'w44',
-    name: 'الأسبوع 44',
-    subtitle: '12 - 18 أكتوبر 2026',
-    averageScore: 7.7,
-    completedHabits: 22,
-    notes: 'تحضير للربع الأخير من العام ومراجعة الميزانية',
-    scores: {
-      spiritual: 8.5,
-      financial: 7.9,
-      career: 8.1,
-      personal: 7.9,
-      learning: 8.1,
-      family: 8.0,
-      social: 7.4,
-      health: 7.3,
-    },
-  },
-  {
-    id: 'w45',
-    name: 'الأسبوع 45',
-    subtitle: '19 - 25 أكتوبر 2026',
-    averageScore: 7.9,
-    completedHabits: 25,
-    notes: 'إنجاز التقرير الفصلي بنجاح والمحافظة على الرياضة',
-    scores: {
-      spiritual: 8.6,
-      financial: 8.0,
-      career: 8.3,
-      personal: 8.1,
-      learning: 8.2,
-      family: 8.2,
-      social: 7.6,
-      health: 7.5,
-    },
-  },
-  {
-    id: 'w46',
-    name: 'الأسبوع 46',
-    subtitle: '26 أكتوبر - 1 نوفمبر 2026',
-    averageScore: 8.1,
-    completedHabits: 27,
-    notes: 'استقطاع استثماري آلي وقضاء وقت أسري قيم',
-    scores: {
-      spiritual: 8.7,
-      financial: 8.2,
-      career: 8.4,
-      personal: 8.2,
-      learning: 8.3,
-      family: 8.4,
-      social: 7.8,
-      health: 7.8,
-    },
-  },
-  {
-    id: 'w47',
-    name: 'الأسبوع 47',
-    subtitle: '2 - 8 نوفمبر 2026',
-    averageScore: 8.3,
-    completedHabits: 29,
-    notes: 'أعلى وتيرة انضباط عادات وتناغم طاقوي مريح',
-    scores: {
-      spiritual: 8.8,
-      financial: 8.3,
-      career: 8.6,
-      personal: 8.4,
-      learning: 8.4,
-      family: 8.5,
-      social: 7.9,
-      health: 8.0,
-    },
-  },
-  {
-    id: 'w48',
-    name: 'الأسبوع 48 (الحالي)',
-    subtitle: '9 - 15 نوفمبر 2026',
-    averageScore: 8.4,
-    completedHabits: 31,
-    notes: 'حضور ذهني كامل وثبات عند مستوى استثنائي',
-    scores: {
-      spiritual: 8.9,
-      financial: 8.4,
-      career: 8.7,
-      personal: 8.5,
-      learning: 8.6,
-      family: 8.6,
-      social: 8.1,
-      health: 8.2,
-    },
-  },
-];
+// Historical Period Item type (populated either from live user evaluations or explicit Demo Preview)
+type PeriodItem = UnifiedAnalyticsPeriodItem;
 
 interface ComparisonScreenProps {
   userProfile: UserProfile | null;
   onNavigateToDashboard: () => void;
+  scores?: Record<LifeAreaId, number>;
+  completedAdvisors?: LifeAreaId[];
+  unifiedDataset?: UnifiedAnalyticsDataset;
+  isDemoMode?: boolean;
+  explicitDemoPreview?: boolean;
+  onToggleDemoPreview?: () => void;
   theme?: 'light' | 'dark';
   embedded?: boolean;
 }
@@ -322,13 +48,47 @@ interface ComparisonScreenProps {
 export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
   userProfile,
   onNavigateToDashboard,
+  scores,
+  completedAdvisors,
+  unifiedDataset,
+  isDemoMode = false,
+  explicitDemoPreview = false,
+  onToggleDemoPreview,
   theme = 'light',
   embedded = false,
 }) => {
   const [periodType, setPeriodType] = useState<'weeks' | 'months' | 'years'>('months');
+  const dataset =
+    unifiedDataset ??
+    buildUnifiedAnalyticsDataset({
+      scores: scores || {},
+      completedAdvisors,
+      isDemoMode,
+      explicitDemoPreview,
+    });
+
+  // Get active items pool strictly from unified Single Source of Truth dataset
+  const currentPool: PeriodItem[] =
+    periodType === 'weeks'
+      ? dataset.comparisonPools.weeks
+      : periodType === 'months'
+      ? dataset.comparisonPools.months
+      : dataset.comparisonPools.years;
 
   // Multi-selection (Up to 5 items)
-  const [selectedIds, setSelectedIds] = useState<string[]>(['m_2026_07', 'm_2026_09', 'm_2026_11']);
+  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+    currentPool.slice(-3).map((item) => item.id)
+  );
+
+  // Sync valid selection IDs whenever dataset or periodType switches
+  useEffect(() => {
+    const validIds = new Set(currentPool.map((p) => p.id));
+    setSelectedIds((prev) => {
+      const kept = prev.filter((id) => validIds.has(id));
+      if (kept.length > 0) return kept;
+      return currentPool.slice(-3).map((item) => item.id);
+    });
+  }, [periodType, dataset.isDemoData, currentPool.length]);
 
   // AI Deep Analysis State
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -360,22 +120,14 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
     setPeriodType(type);
     setAnalysisResult(null);
     setPeriodLimitNotice(null);
-    if (type === 'weeks') {
-      setSelectedIds(['w45', 'w46', 'w47', 'w48']);
-    } else if (type === 'months') {
-      setSelectedIds(['m_2026_07', 'm_2026_09', 'm_2026_11']);
-    } else {
-      setSelectedIds(['y2023', 'y2024', 'y2025', 'y2026']);
-    }
+    const targetPool =
+      type === 'weeks'
+        ? dataset.comparisonPools.weeks
+        : type === 'months'
+        ? dataset.comparisonPools.months
+        : dataset.comparisonPools.years;
+    setSelectedIds(targetPool.slice(-3).map((i) => i.id));
   };
-
-  // Get active items pool
-  const currentPool: PeriodItem[] =
-    periodType === 'weeks'
-      ? AVAILABLE_WEEKS
-      : periodType === 'months'
-      ? AVAILABLE_MONTHS
-      : AVAILABLE_YEARS;
 
   // Toggle item selection (Max 5)
   const toggleSelect = (id: string) => {
@@ -403,8 +155,9 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
     ? ['#06B6D4', '#F59E0B', '#818CF8', '#34D399', '#F87171']
     : ['#0F6E6E', '#8A5A00', '#6366F1', '#10B981', '#F43F5E'];
 
-  // Trigger AI comprehensive comparative analysis
+  // Trigger AI comprehensive comparative analysis grounded strictly in selected periods
   const handleRunAnalysis = () => {
+    if (selectedItems.length === 0) return;
     setIsAnalyzing(true);
     setAnalysisResult(null);
 
@@ -416,29 +169,32 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
       const lastItem = selectedItems[selectedItems.length - 1];
       const diff = (lastItem.averageScore - firstItem.averageScore).toFixed(1);
       const isPositive = parseFloat(diff) >= 0;
+      const lastCanonical = computeCanonicalBalanceSummary(lastItem.scores);
+      const topLabel = lastCanonical.strongest?.title || lastItem.topArea || 'أعلى مجالاتك';
+      const topScoreStr = lastCanonical.strongest ? `${lastCanonical.strongest.score.toFixed(1)}/10` : '';
+      const botLabel = lastCanonical.bottleneck?.title || lastItem.bottleneckArea || 'المجال الأقل درجة';
+      const botScoreStr = lastCanonical.bottleneck ? `${lastCanonical.bottleneck.score.toFixed(1)}/10` : '';
 
       const dynamicReport = `
-### 📑 تقرير التحليل الذكي المقارن عبر ${typeLabel} المختارة ${userProfile?.name ? `(للمستفيد: ${userProfile.name})` : ''}:
+### 📑 تقرير التحليل المقارن عبر ${typeLabel} المختارة ${userProfile?.name ? `(للمستفيد: ${userProfile.name})` : ''}:
 الفترات: (${selectedItems.map((i) => i.name).join(' و ')})
 
 1. **المنحنى العام للتحول:**
-   - رصدنا نمواً بمقدار **${isPositive ? `+${diff}` : diff} درجة** على مؤشر التوازن العام بين بداية الفترة (${firstItem.name}) ونهايتها (${lastItem.name}).
-   - المنظومة أظهرت تماسكاً كبيراً، حيث انتقلت من مرحلة التذبذب إلى مرحلة **الاستقرار التكاملي**.
+   - المعدل الحالي للتوازن يبلغ **${lastItem.averageScore.toFixed(1)} / 10**${selectedItems.length > 1 ? ` مع تغيّر مقداره **${isPositive ? `+${diff}` : diff} درجة** مقارنة ببداية الفترة المختارة (${firstItem.name})` : ' (دورة التقييم الحالية)'}.
 
-2. **المجال الأكثر نمواً وإلهاماً (المحفّز الأكبر):**
-   - **الجانب الصحي والروحي:** كانا الرافعة الأساسية للنمو، حيث انعكس تثبيت مواعيد النوم والمشي اليومي بنسبة تحسن تفوق 45% في المزاج الأسري والإنتاجية المهنية.
+2. **نقطة الارتكاز الأعلى توازناً:**
+   - يبرز **${topLabel}** ${topScoreStr ? `(${topScoreStr})` : ''} كأقوى أبعادك الحالية، مما يمنحك قاعدة إيجابية لدعم بقية الجوانب.
 
-3. **نقاط عنق الزجاجة وكيف تم تجاوزها:**
-   - في الفترات الأولى، كان الضغط المالي والمهني يستنزف الطاقة الاجتماعية.
-   - التحول الحاسم حدث عندما تم إيقاف التسرب المالي ببطاقة منفصلة ووضع حدود واضحة لساعات العمل.
+3. **عنق الزجاجة وأولوية الدعم:**
+   - يسجّل **${botLabel}** ${botScoreStr ? `(${botScoreStr})` : ''} الدرجة الأدنى في هذه القراءة، ويستوجب خطوة عملية واضحة ومجدولة لحماية التوازن الكلي.
 
 4. **توصية وزان للمرحلة القادمة:**
-   - الحفاظ على هذا التناغم العالي (${lastItem.averageScore}/10) يتطلب التحول من "مجهود الإرادة اللحظي" إلى "النظام الآلي" (مثل الاستقطاع الاستثماري التلقائي وطقس الإغلاق الليلي المستمر).
+   - ثبّت عادة يومية قصيرة في **${botLabel}** ضمن خطة الـ 30 يوماً أو المربع 2 بمصفوفة أيزنهاور مع الحفاظ على استقرار **${topLabel}**.
       `.trim();
 
       setAnalysisResult(dynamicReport);
       setIsAnalyzing(false);
-    }, 1200);
+    }, 600);
   };
 
   return (
@@ -462,14 +218,40 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
               <span>العودة للوحة التحكم</span>
             </button>
           )}
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F6E6E]/10 dark:bg-[#0891B2]/20 text-[#0F6E6E] dark:text-[#22D3EE] text-xs font-bold mb-2">
-            <GitCompare className="w-3.5 h-3.5 text-[#8A5A00] dark:text-amber-400" />
-            أداة المقارنة التراكمية
+          <div className="flex flex-wrap items-center gap-2 mb-2">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F6E6E]/10 dark:bg-[#0891B2]/20 text-[#0F6E6E] dark:text-[#22D3EE] text-xs font-bold">
+              <GitCompare className="w-3.5 h-3.5 text-[#8A5A00] dark:text-amber-400" />
+              {dataset.isDemoData ? 'أداة المقارنة التراكمية (مثال تجريبي)' : 'أداة المقارنة التراكمية الفعلية'}
+            </div>
+            <DataOriginBadge
+              variant={
+                dataset.isDemoData
+                  ? 'demo'
+                  : currentPool.length === 0
+                    ? 'empty'
+                    : currentPool.length <= 1 && dataset.totalCompletedTasks === 0
+                      ? 'live_new'
+                      : 'live_earned'
+              }
+            />
+            {!isDemoMode && onToggleDemoPreview && (
+              <button
+                type="button"
+                onClick={onToggleDemoPreview}
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                  explicitDemoPreview
+                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                    : 'bg-[#F7F6F2] dark:bg-[#071318] text-[#475569] dark:text-slate-300 border-[#E2E8F0] dark:border-[#1E343F] hover:border-[#0F6E6E] dark:hover:border-[#22D3EE]'
+                }`}
+              >
+                {explicitDemoPreview ? 'العودة لبياناتي الحقيقية' : 'معاينة مثال تجريبي'}
+              </button>
+            )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-[#0F172A] dark:text-[#F1F5F9]">
             مقارنة أبعاد الحياة (أسابيع • شهور • سنين)
           </h1>
-          <p className="text-xs sm:text-sm text-[#475569] dark:text-[#94A3B8] mt-1 max-w-2xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#475569] dark:text-slate-300 font-medium mt-1.5 max-w-2xl leading-relaxed">
             قارن حتى 5 فترات زمنية معاً لمشاهدة كيف نمت جودة حياتك وتطورت درجات المستشارين، مع إمكانية استخراج تحليل ذكي شامل بنقرة واحدة.
           </p>
         </div>
@@ -515,8 +297,40 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
         </div>
       </div>
 
-      {/* Selection Chips Bar (Choose up to 5 items) */}
-      <div className="bg-white dark:bg-[#0E1D24] border border-[#E2E8F0] dark:border-[#1E343F] rounded-3xl p-5 sm:p-6 shadow-xs space-y-3 transition-colors">
+      {(dataset.isDemoData || (currentPool.length <= 1 && dataset.canonical.evaluatedCount > 0)) && (
+        <DataStateBanner
+          mode={dataset.isDemoData ? 'demo' : 'minimal_live'}
+          completedDomainsCount={dataset.canonical.evaluatedCount}
+          assessedPeriodsCount={currentPool.length}
+          totalCompletedTasks={dataset.totalCompletedTasks}
+          isDemoMode={isDemoMode}
+          explicitDemoPreview={explicitDemoPreview}
+          onToggleDemoPreview={onToggleDemoPreview}
+        />
+      )}
+
+      {currentPool.length === 0 ? (
+        <div className="bg-white dark:bg-[#0E1D24] border border-dashed border-[#CBD5E1] dark:border-[#1E343F] rounded-3xl p-8 sm:p-12 text-center space-y-3 shadow-xs">
+          <h3 className="text-base sm:text-lg font-black text-[#0F172A] dark:text-[#F1F5F9]">
+            لا توجد فترات تقييم مسجلة للمقارنة بعد
+          </h3>
+          <p className="text-xs sm:text-sm text-[#475569] dark:text-[#94A3B8] max-w-lg mx-auto leading-relaxed">
+            تبدأ المقارنة الحقيقية فور تقييم أول محطة في عجلة حياتك، وتتوسع تلقائياً مع كل دورة تقييم أسبوعية أو شهرية جديدة.
+          </p>
+          {!isDemoMode && onToggleDemoPreview && (
+            <button
+              type="button"
+              onClick={onToggleDemoPreview}
+              className="mt-2 px-5 py-2.5 rounded-2xl bg-[#0F6E6E] hover:bg-[#0A4B4B] dark:bg-[#0891B2] text-white text-xs font-black shadow-xs transition-all cursor-pointer"
+            >
+              معاينة مثال تجريبي للمقارنة
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Selection Chips Bar (Choose up to 5 items) */}
+          <div className="bg-white dark:bg-[#0E1D24] border border-[#E2E8F0] dark:border-[#1E343F] rounded-3xl p-5 sm:p-6 shadow-xs space-y-3 transition-colors">
         <div className="flex items-center justify-between text-xs font-bold">
           <span className="text-[#0F172A] dark:text-[#F1F5F9] flex items-center gap-1.5">
             <Sparkles className="w-4 h-4 text-[#8A5A00] dark:text-amber-400" />
@@ -608,19 +422,19 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
                   فترة <span dir="ltr" className="font-mono [unicode-bidi:isolate]">#{idx + 1}</span>
                 </span>
                 <h3 className="font-black text-sm text-[#0F172A] dark:text-[#F1F5F9]">{isolateNumbersInText(item.name)}</h3>
-                <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] line-clamp-1">{isolateNumbersInText(item.subtitle)}</p>
+                <p className="text-[11px] text-[#475569] dark:text-slate-300 font-medium leading-snug mt-0.5 line-clamp-1">{isolateNumbersInText(item.subtitle)}</p>
               </div>
 
-              <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#1E343F] flex items-center justify-between">
+              <div className="pt-2.5 border-t border-[#E2E8F0] dark:border-[#1E343F] flex items-center justify-between">
                 <div>
-                  <span className="text-[10px] text-[#64748B] dark:text-slate-400 block">معدل التوازن</span>
+                  <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">معدل التوازن</span>
                   <span className="text-2xl font-black font-mono inline-flex items-baseline gap-1" dir="ltr" style={{ color, unicodeBidi: 'isolate' }}>
                     <span>{item.averageScore}</span>
-                    <span className="text-xs text-[#64748B] dark:text-slate-400">/ 10</span>
+                    <span className="text-xs font-semibold text-[#475569] dark:text-slate-300">/ 10</span>
                   </span>
                 </div>
                 <div className="text-left">
-                  <span className="text-[10px] text-[#64748B] dark:text-slate-400 block">العادات المنجزة</span>
+                  <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">العادات المنجزة</span>
                   <span className="text-sm font-extrabold text-[#0F172A] dark:text-[#F1F5F9] tabular-nums" dir="ltr" style={{ unicodeBidi: 'isolate' }}>
                     {item.completedHabits}
                   </span>
@@ -635,11 +449,17 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
       <div className="bg-white dark:bg-[#0E1D24] border border-[#E2E8F0] dark:border-[#1E343F] rounded-3xl p-6 sm:p-8 shadow-xs space-y-6 transition-colors">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E2E8F0] dark:border-[#1E343F]">
           <div>
-            <h3 className="text-lg font-black text-[#0F172A] dark:text-[#F1F5F9] flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-[#0F6E6E] dark:text-[#22D3EE]" />
-              مقارنة تفصيلية لمجالات الحياة الثمانية
-            </h3>
-            <p className="text-xs text-[#475569] dark:text-[#94A3B8] mt-0.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-lg font-black text-[#0F172A] dark:text-[#F1F5F9] flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-[#0F6E6E] dark:text-[#22D3EE]" />
+                مقارنة تفصيلية لمجالات الحياة الثمانية
+              </h3>
+              <DataOriginBadge
+                variant={dataset.isDemoData ? 'demo' : currentPool.length <= 1 ? 'live_new' : 'live_earned'}
+                label={dataset.isDemoData ? 'بيانات تجريبية' : currentPool.length <= 1 ? 'دورة واحدة فعلية' : 'بياناتك الفعلية'}
+              />
+            </div>
+            <p className="text-xs text-[#475569] dark:text-slate-300 font-medium mt-0.5">
               مقارنة درجات كل جانب جنباً إلى جنب بين الفترات المحددة.
             </p>
           </div>
@@ -691,9 +511,9 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
 
                   return (
                     <div key={item.id} className="space-y-1">
-                      <div className="flex justify-between text-[10px] font-bold">
-                        <span className="text-[#64748B] dark:text-slate-400 truncate">{item.name}</span>
-                        <span dir="ltr" style={{ color, unicodeBidi: 'isolate' }}>{score} / 10</span>
+                      <div className="flex justify-between gap-1.5 text-[11px] font-bold">
+                        <span className="text-[#475569] dark:text-slate-300 leading-snug">{item.name}</span>
+                        <span dir="ltr" style={{ color, unicodeBidi: 'isolate' }} className="flex-shrink-0">{score} / 10</span>
                       </div>
                       <div className="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                         <div
@@ -717,9 +537,15 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
       <div className="bg-white dark:bg-[#0E1D24] border border-[#E2E8F0] dark:border-[#1E343F] rounded-3xl p-6 sm:p-8 shadow-xs space-y-6 transition-colors">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#E2E8F0] dark:border-[#1E343F]">
           <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F6E6E]/10 dark:bg-[#0891B2]/20 text-[#0F6E6E] dark:text-[#22D3EE] text-xs font-bold mb-1.5">
-              <Compass className="w-3.5 h-3.5 text-[#8A5A00] dark:text-amber-400" />
-              عجلة الحياة المقارنة التفاعلية (تداخل الفترات)
+            <div className="flex items-center gap-2 flex-wrap mb-1.5">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F6E6E]/10 dark:bg-[#0891B2]/20 text-[#0F6E6E] dark:text-[#22D3EE] text-xs font-bold">
+                <Compass className="w-3.5 h-3.5 text-[#8A5A00] dark:text-amber-400" />
+                عجلة الحياة المقارنة التفاعلية (تداخل الفترات)
+              </div>
+              <DataOriginBadge
+                variant={dataset.isDemoData ? 'demo' : currentPool.length <= 1 ? 'live_new' : 'live_earned'}
+                label={dataset.isDemoData ? 'مثال تجريبي' : currentPool.length <= 1 ? 'جلسة أولى' : 'بياناتك'}
+              />
             </div>
             <h3 className="text-xl font-black text-[#0F172A] dark:text-[#F1F5F9]">
               تداخل عجلة الحياة بين الفترات السابقة والحالية
@@ -924,15 +750,17 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
           </button>
         </div>
 
-        {/* Analysis Output Box */}
-        {analysisResult && (
-          <div className="bg-white/10 dark:bg-black/30 backdrop-blur-md border border-white/20 dark:border-white/10 rounded-2xl p-5 sm:p-6 text-xs sm:text-sm leading-relaxed text-white space-y-3 animate-fadeIn">
-            <div className="whitespace-pre-line prose prose-invert max-w-none text-right">
-              {isolateNumbersInText(localizeDomainText(analysisResult))}
+          {/* Analysis Output Box */}
+          {analysisResult && (
+            <div className="bg-white/10 dark:bg-black/30 backdrop-blur-md border border-white/20 dark:border-white/10 rounded-2xl p-5 sm:p-6 text-xs sm:text-sm leading-relaxed text-white space-y-3 animate-fadeIn">
+              <div className="whitespace-pre-line prose prose-invert max-w-none text-right">
+                {isolateNumbersInText(localizeDomainText(analysisResult))}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+        </>
+      )}
 
       {/* Floating In-App Toast Notification for Period Limit */}
       {periodLimitNotice && (

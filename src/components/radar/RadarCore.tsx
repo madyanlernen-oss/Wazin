@@ -1,5 +1,6 @@
 import React, { useState, useId } from 'react';
 import { LIFE_DOMAINS, LifeDomainItem } from '../../data/lifeDomains';
+import { ADVISORS_LIST } from '../../data/advisorsData';
 import { LifeAreaId } from '../../types/lifeBalance';
 
 export interface RadarSeriesItem {
@@ -94,7 +95,7 @@ export const RadarCore: React.FC<RadarCoreProps> = ({
   if (!series || series.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center p-8 text-center min-h-[300px] w-full rounded-3xl bg-white/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800">
-        <p className="text-sm font-bold text-[#64748B] dark:text-[#94A3B8]">
+        <p className="text-sm font-bold text-[#475569] dark:text-slate-300">
           لا توجد بيانات للمقارنة بعد
         </p>
       </div>
@@ -195,9 +196,9 @@ export const RadarCore: React.FC<RadarCoreProps> = ({
         </table>
       </div>
 
-      {/* SVG Canvas with wide viewBox padding to prevent edge badge clipping */}
+      {/* SVG Canvas with wide viewBox padding to prevent perimeter badge clipping */}
       <svg
-        viewBox="-60 -30 580 520"
+        viewBox="-88 -42 636 552"
         role="img"
         aria-labelledby={`${titleId} ${descId}`}
         className="w-full h-auto overflow-visible select-none drop-shadow-md"
@@ -488,7 +489,7 @@ export const RadarCore: React.FC<RadarCoreProps> = ({
 
           const sectorPath = `M ${p1x} ${p1y} L ${p2x} ${p2y} A ${rOuter} ${rOuter} 0 0 1 ${p3x} ${p3y} L ${p4x} ${p4y} A ${rInner} ${rInner} 0 0 0 ${p1x} ${p1y} Z`;
 
-          const offsetDistance = 38;
+          const offsetDistance = 44;
           const badgeX = axisX + Math.cos(angle) * offsetDistance;
           const badgeY = axisY + Math.sin(angle) * offsetDistance;
 
@@ -572,41 +573,42 @@ export const RadarCore: React.FC<RadarCoreProps> = ({
 
               {/* Invisible SVG hit-test rect behind the badge for reliable cross-browser click capture */}
               <rect
-                x={badgeX - 60}
-                y={badgeY - 26}
-                width={120}
-                height={54}
+                x={badgeX - 73}
+                y={badgeY - 31}
+                width={146}
+                height={62}
                 rx={16}
                 fill="transparent"
                 className="cursor-pointer"
                 style={{ pointerEvents: 'all' }}
               />
 
-              {/* Perimeter badge with foreignObject */}
+              {/* Perimeter badge with foreignObject sized for full unwrapped Arabic dimension names */}
               <foreignObject
-                x={badgeX - 60}
-                y={badgeY - 26}
-                width={120}
-                height={54}
+                x={badgeX - 73}
+                y={badgeY - 31}
+                width={146}
+                height={62}
                 className="overflow-visible pointer-events-auto"
                 style={{ pointerEvents: 'auto' }}
               >
                 <div
                   role="button"
                   tabIndex={0}
+                  title={`${domain.name} — ${currentVal > 0 ? `${currentVal.toFixed(1)} / 10` : 'بانتظار التقييم'}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectArea?.(domain.id);
                   }}
                   onMouseEnter={() => setHoveredArea(domain.id)}
                   onMouseLeave={() => setHoveredArea(null)}
-                  className={`w-full h-full flex flex-col items-center justify-center p-1.5 rounded-2xl motion-safe:transition-all motion-safe:duration-200 border text-center select-none cursor-pointer hover:scale-105 active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-[#0B6E72] dark:group-focus-visible:ring-cyan-400 ${
+                  className={`w-full h-full flex flex-col items-center justify-center px-2 py-1.5 rounded-2xl motion-safe:transition-all motion-safe:duration-200 border text-center select-none cursor-pointer hover:scale-105 active:scale-95 group-focus-visible:ring-2 group-focus-visible:ring-[#0B6E72] dark:group-focus-visible:ring-cyan-400 ${
                     isSelected
                       ? 'bg-white dark:bg-[#0E1D24] text-[#0F172A] dark:text-[#F1F5F9] shadow-lg shadow-[#0B6E72]/20 dark:shadow-[0_8px_25px_-4px_rgba(34,211,238,0.35)] ring-2 ring-[#0B6E72] dark:ring-[#22D3EE] border-[#0B6E72] dark:border-[#22D3EE] scale-[1.04]'
                       : isHovered
                       ? 'bg-white dark:bg-[#0E1D24] text-[#0F172A] dark:text-[#F1F5F9] border-slate-300 dark:border-slate-600 ring-1 ring-slate-300 dark:ring-slate-700 shadow-sm'
                       : !selectedAreaId && index === 0
-                      ? 'bg-white/95 dark:bg-[#0E1D24]/95 text-[#334155] dark:text-slate-200 border-[#E2E8F0] dark:border-[#1E343F] ring-1 ring-teal-400/40 dark:ring-cyan-400/40 motion-safe:animate-pulse'
+                      ? 'bg-white/95 dark:bg-[#0E1D24]/95 text-[#334155] dark:text-slate-200 border-[#E2E8F0] dark:border-[#1E343F] ring-1 ring-teal-400/40 dark:ring-cyan-400/40'
                       : 'bg-white/95 dark:bg-[#0E1D24]/95 text-[#334155] dark:text-slate-200 border-[#E2E8F0] dark:border-[#1E343F]'
                   }`}
                   style={{
@@ -614,15 +616,15 @@ export const RadarCore: React.FC<RadarCoreProps> = ({
                       ? isDark
                         ? '#22D3EE'
                         : '#0B6E72'
-                      : `${domain.color}50`,
+                      : `${domain.color}55`,
                   }}
                 >
-                  {/* Domain Icon & Name */}
-                  <div className="flex items-center gap-1">
-                    <span className="text-xs" aria-hidden="true">
+                  {/* Full Unclipped Domain Icon & Name (multi-line wrap allowed, zero ellipses) */}
+                  <div className="flex items-center justify-center gap-1 max-w-full">
+                    <span className="text-xs flex-shrink-0" aria-hidden="true">
                       {domain.icon}
                     </span>
-                    <span className="text-xs font-black leading-none truncate max-w-[88px]">
+                    <span className="text-[11px] font-black leading-[1.2] text-center whitespace-normal break-words">
                       {domain.name}
                     </span>
                   </div>
@@ -630,7 +632,7 @@ export const RadarCore: React.FC<RadarCoreProps> = ({
                   {/* Isolated score or '—' */}
                   <div className="flex items-center gap-1 mt-0.5" dir="ltr">
                     <span
-                      className="text-xs font-extrabold"
+                      className="text-[11px] font-extrabold leading-none"
                       style={{ color: getScoreTextColor(domain) }}
                     >
                       <span dir="ltr" className="[unicode-bidi:isolate] font-mono">
@@ -644,6 +646,46 @@ export const RadarCore: React.FC<RadarCoreProps> = ({
           );
         })}
       </svg>
+
+      {/* Non-cluttering Interactive Hover Popover for Full Canonical Title & Summary */}
+      {(() => {
+        const activeTipId = hoveredArea;
+        const tipDomain = activeTipId ? domains.find((d) => d.id === activeTipId) : null;
+        if (!tipDomain) return null;
+        const advMeta = ADVISORS_LIST.find((a) => a.id === tipDomain.id);
+        const rawTipScore = latestSeries?.scores[tipDomain.id];
+        const tipScore =
+          typeof rawTipScore === 'number' && rawTipScore > 0 ? Number(rawTipScore.toFixed(1)) : 0;
+
+        return (
+          <div
+            role="status"
+            dir="rtl"
+            className="mt-2 w-full max-w-md px-3.5 py-2.5 rounded-2xl bg-white/95 dark:bg-[#0B161C]/95 border border-slate-200/90 dark:border-cyan-500/40 shadow-md text-right transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-sm flex-shrink-0" aria-hidden="true">
+                  {tipDomain.icon}
+                </span>
+                <span className="text-xs font-black text-[#0F172A] dark:text-white leading-snug">
+                  {advMeta?.title || tipDomain.name}
+                </span>
+              </div>
+              <span
+                dir="ltr"
+                style={{ color: getScoreTextColor(tipDomain), unicodeBidi: 'isolate' }}
+                className="text-xs font-mono font-black flex-shrink-0"
+              >
+                {tipScore > 0 ? `${tipScore.toFixed(1)} / 10` : 'غير مقيّم'}
+              </span>
+            </div>
+            <p className="text-[11px] text-[#475569] dark:text-slate-300 mt-1 leading-relaxed">
+              {tipDomain.description}
+            </p>
+          </div>
+        );
+      })()}
 
       {/* Helper hint for single variant */}
       {variant === 'single' && (

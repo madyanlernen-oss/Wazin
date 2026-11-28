@@ -7,7 +7,9 @@ import {
   truncateArabicAtWordBoundary,
   isConfirmationOrMetaUtterance,
   extractGroundedStrengthsAndChallenges,
+  type DomainRankContext,
 } from './dialogueDeduplication';
+import { computeCanonicalBalanceSummary } from './lifeBalanceMetrics';
 import {
   AdvisorConfig,
   DirectorSummaryReport,
@@ -467,13 +469,14 @@ export const SAMPLE_EISENHOWER_GOALS: EisenhowerGoalItem[] = [
   },
   {
     id: 'eisen_4',
-    title: 'سداد دفعة بطاقة الائتمان قبل موعد الاستحقاق',
+    title: 'ترتيب أهم 3 التزامات مالية للشهر ووضع حد أسبوعي واضح للمصروفات',
     quadrant: 'q1_urgent_important',
     timeframe: 'weekly',
     areaId: 'financial',
     completed: false,
     source: 'advisor',
     advisorName: 'أ. كمال المالي',
+    note: 'مراجعة هادئة تحميك من الضغوط المالية المفاجئة',
   },
   {
     id: 'eisen_5',
@@ -736,146 +739,146 @@ const DOMAIN_DEFAULT_INSIGHTS: Record<
 > = {
   financial: {
     highStrengths: [
-      'وضوح نسبي في متابعة الدخل والمصاريف الشهرية',
-      'الاهتمام بتنظيم الالتزامات والأولويات المالية',
+      'انضباط واضح في متابعة التدفق المالي والالتزامات الشهرية',
+      'مرونة مالية تساعدك على التخطيط والادخار بثقة',
     ],
     lowStrengths: [
-      'الشفافية في تشخيص الواقع المالي وتحديد مواضع الضغط',
-      'الرغبة في ترتيب الأولويات وبناء خطوة مالية واقعية',
+      'وضوح في تسمية مواضع الضغط المالي تمهيداً لضبطها',
+      'استعداد عملي لترتيب الأولويات وبناء خطوة مالية واقعية',
     ],
     highChallenges: [
-      'الاستمرار في تنمية المدخرات وحماية الفائض بحكمة',
-      'تأمين الميزانية من النفقات غير المتوقعة',
+      'توجيه الفائض المالي نحو أهداف ادخارية أو استثمارية محصّنة',
+      'حماية الميزانية من المصاريف الكمالية غير المخططة',
     ],
     lowChallenges: [
-      'تحديد بند مالي واحد للضبط أو الادخار التدريجي',
-      'مراجعة المصاريف المتكررة بهدوء دون ضغط',
+      'ضبط بند متكرر في المصاريف لتحويله إلى احتياطي طوارئ',
+      'ترتيب أولويات السداد والإنفاق الأسبوعي لتخفيف الضغط المالي',
     ],
   },
   spiritual: {
     highStrengths: [
-      'حضور واستقرار ملحوظ في الممارسات والهدوء اليومي',
-      'الوعي بأثر اللحظات الهادئة على توازن اليوم',
+      'سكينة وحضور ملحوظان في أورادك وعاداتك الروحية اليومية',
+      'اتزان داخلي ينعكس هدوءاً على قراراتك وتعاملاتك',
     ],
     lowStrengths: [
-      'الوعي بما يشتت الهدوء الداخلي والرغبة في استعادته',
-      'الصراحة في وصف التحديات الروحية اليومية',
+      'رغبة صادقة في استعادة صفاء اللحظات الهادئة والصلة الروحية',
+      'التقاط مبكر لما يشتت حضورك القلبي خلال اليوم',
     ],
     highChallenges: [
-      'صيانة أوقات الهدوء اليومية وسط زحام المهام',
-      'الاستمرار في الممارسات التي تعزز الطمأنينة',
+      'حماية عمق الخشوع والتدبر من التحوّل إلى روتين آلي سريع',
+      'الحفاظ على خلوة روحية هادئة وسط الأسابيع المزدحمة',
     ],
     lowChallenges: [
-      'تحديد مساحة يومية قصيرة وهادئة خالية من المشتتات',
-      'البدء بخطوة روحية خفيفة تناسب إيقاع يومك',
+      'تثبيت مساحة روحية يومية قصيرة بعيداً عن المشتتات',
+      'استئناف ورد يومي خفيف وثابت يناسب إيقاعك الحالي',
     ],
   },
   health: {
     highStrengths: [
-      'الانتباه لعادات النوم والحركة والطاقة اليومية',
-      'وجود روتين بدني داعم للاستقرار العام',
+      'حيوية بدنية وتنظيم داعم لعادات النوم والحركة والترطيب',
+      'يقظة صحية تحافظ على استمرارية طاقتك خلال اليوم',
     ],
     lowStrengths: [
-      'الوعي بإشارات الجسد والحاجة لتنظيم الراحة والطاقة',
-      'الصراحة في تحديد ما يؤثر على النوم والنشاط اليومي',
+      'انتباه مبكر لإشارات الإرهاق والحاجة إلى إعادة ضبط الراحة',
+      'وضوح في تحديد ما يستهلك جودة نومك ونشاطك البدني',
     ],
     highChallenges: [
-      'الحفاظ على انتظام النوم والنشاط البدني عند زيادة ضغط العمل',
-      'الموازنة بين الجهد البدني والراحة الكافية',
+      'صيانة انتظام النوم والاستشفاء البدني خلال مواسم الضغط',
+      'الموازنة الدقيقة بين مجهود العمل وتجديد النشاط الجسدي',
     ],
     lowChallenges: [
-      'مراقبة جودة النوم ومسببات الإرهاق اليومية',
-      'إدخال خطوة صحية واحدة بسيطة وقابلة للاستمرار',
+      'تثبيت موعد نوم أقرب للانتظام وتقليص السهر المرهق',
+      'إضافة عادة حركة ميسّرة ثلاث مرات أسبوعياً دون إجهاد',
     ],
   },
   career: {
     highStrengths: [
-      'وضوح في الأهداف المهنية وتنظيم الأولويات',
-      'الاهتمام بتطوير المهارات وجودة الإنجاز',
+      'زخم إنجازي واضح وقدرة منظمة على إدارة المسؤوليات المهنية',
+      'اهتمام مستمر بجودة المخرجات وتطوير الأدوات العملية',
     ],
     lowStrengths: [
-      'الوعي بالتحديات المهنية والرغبة في تحسين التركيز',
-      'الصراحة في تحديد ما يستهلك الطاقة خلال العمل أو الدراسة',
+      'تشخيص واقعي لمواضع التشتت المهني خلال ساعات الدوام',
+      'استعداد لإعادة ترتيب أولويات العمل نحو المهام الأعلى أثراً',
     ],
     highChallenges: [
-      'حماية وقت التركيز العميق وتطوير المهارات الفارقة',
-      'موازنة متطلبات العمل مع الراحة الشخصية',
+      'تفويض المهام الروتينية وحماية وقت التركيز العميق للمشاريع الفارقة',
+      'منع تمدد الأعباء المهنية على حساب الراحة الشخصية',
     ],
     lowChallenges: [
-      'حصر المهمة الأهم والعمل عليها بتدرج دون تشتت',
-      'تقليل المشتتات اليومية أثناء ساعات العمل أو المذاكرة',
+      'حصر يومك في أولوية مهنية كبرى وتقليل المقاطعات أثناء التنفيذ',
+      'تقسيم المهام المتراكمة إلى خطوات قصيرة قابلة للحسم اليومي',
     ],
   },
   personal: {
     highStrengths: [
-      'وعي بالذات وملاحظة متوازنة للعادات اليومية',
-      'قدرة طيبة على متابعة الأولويات الشخصية',
+      'نضج ذاتي وتوازن نفسي يظهران في هدوء التعامل مع الضغوط',
+      'مساحة واضحة للاهتمام بالشغف والمراجعة الشخصية',
     ],
     lowStrengths: [
-      'الصراحة في التعبير عن الضغوط النفسية والشخصية',
-      'الرغبة في ترتيب الأولويات الذاتية بخطوات تدريجية',
+      'إدراك صادق لحاجتك إلى متنفس شخصي يخفف ثقل الواجبات',
+      'استعداد لإعادة رسم حدود تحمي هدوءك النفسي',
     ],
     highChallenges: [
-      'صيانة التوازن النفسي عند ارتفاع الضغوط اليومية',
-      'تثبيت العادات الداعمة للهدوء الداخلي',
+      'حماية وقت الهوايات والتجديد الإبداعي عند تزايد الالتزامات',
+      'صيانة الصفاء الداخلي من تراكم الأدوار اليومية',
     ],
     lowChallenges: [
-      'التعامل مع الضغوط بخطوات صغيرة واقعية دون قسوة',
-      'تخصيص وقت يومي هادئ للتفريغ والراحة',
+      'تخصيص مساحة هادئة يومية للتفريغ والراحة النفسية دون تأنيب',
+      'إحياء نشاط شخصي مبهج يعيد الحيوية لجدولك الأسبوعي',
     ],
   },
   family: {
     highStrengths: [
-      'تقدير قيمة التواصل الأسري والحرص على جودة الوقت المشترك',
-      'السعي لتعزيز الأجواء الدافئة والمستقرة داخل البيت',
+      'دفء أسري وحضور موثوق يعززان الأمان العاطفي في البيت',
+      'حرص ملموس على رعاية الصلة وتفهم احتياجات الأسرة',
     ],
     lowStrengths: [
-      'الوعي بأهمية الترابط الأسري والرغبة في تحسين التواصل',
-      'الصراحة في رصد ما يعيق الجلسات الهادئة مع العائلة',
+      'تقدير قلبي لقيمة القرب الأسري رغم ضغط الجدول اليومي',
+      'رغبة واضحة في استعادة جلسات الحوار الهادئة مع العائلة',
     ],
     highChallenges: [
-      'تعميق الإنصات المتبادل وسط انشغالات الأسبوع',
-      'المحافظة على أوقات عائلية دورية خالية من المشتتات',
+      'تعميق الحضور النوعي الخالي من الشاشات أثناء اللقاءات العائلية',
+      'ابتكار طقس أسري متجدد يحافظ على الحيوية والمودة',
     ],
     lowChallenges: [
-      'تخصيص مساحة تواصل أسبوعية هادئة مع الأسرة',
-      'ترتيب الأولويات لتقليل ضغط الانشغال عن البيت',
+      'تثبيت وقت عائلي محدد أسبوعياً بعيداً عن المهام والمقاطعات',
+      'المبادرة بلفتة تواصل دافئة ومنتظمة مع أقرب أفراد الأسرة',
     ],
   },
   social: {
     highStrengths: [
-      'الوعي بأهمية الأصدقاء المقربين والحرص على جودة التواصل',
-      'السعي لاختيار دوائر تواصل مريحة ومناسبة لطاقتك',
+      'دائرة اجتماعية دافئة تجمع بين الود واحترام حدود طاقتك',
+      'توازن صحي في التفاعل وبناء العلاقات الموثوقة',
     ],
     lowStrengths: [
-      'الوعي بأهمية الأصدقاء المقربين والرغبة في تنظيم وقت التواصل',
-      'الصراحة في وصف التحدي الاجتماعي الحالي دون مبالغة',
+      'معرفة واضحة بنوعية الصحبة المريحة التي تمنحك دعماً حقيقياً',
+      'رغبة في كسر الفتور الاجتماعي بخطوات لطيفة تناسب وقتك',
     ],
     highChallenges: [
-      'الموازنة بين الالتزامات الاجتماعية ومساحات الراحة الخاصة',
-      'الحفاظ على تواصل دافئ مع الدائرة القريبة الموثوقة',
+      'تصفية الالتزامات الاجتماعية لإبقاء التركيز على الدوائر الأعمق أثراً',
+      'استمرار المبادرة الهادئة مع الأصدقاء المقربين دون مجاملة مرهقة',
     ],
     lowChallenges: [
-      'تنظيم وقت تواصل بسيط ومريح مع من ترتاح لوجودهم',
-      'حماية طاقتك من التفاعلات المستنزفة',
+      'تنشيط لقاء خفيف أو رسالة تفقد أسبوعية مع دائرة واحدة آمنة',
+      'حماية طاقتك من العلاقات المستنزفة والتركيز على المساندة الدافئة',
     ],
   },
   learning: {
     highStrengths: [
-      'الاهتمام بالتعلّم وتطوير المهارات الفكرية والمعرفية',
-      'القدرة على ربط المعرفة بواقعك العملي',
+      'شغف معرفي نشط وربط عملي لما تتعلّمه بمسارك اليومي',
+      'استمرارية طيبة في القراءة وتحديث المهارات',
     ],
     lowStrengths: [
-      'الوعي بأهمية التعلّم والرغبة في إيجاد وقت مناسب له',
-      'الصراحة في تحديد ما يقف بينك وبين القراءة أو التطوير',
+      'رؤية محددة للمجال المعرفي أو المهاري الذي تحتاج تعزيزه الآن',
+      'استعداد لبدء عادة تعلّم قصيرة ومنضبطة رغم الانشغال',
     ],
     highChallenges: [
-      'تحويل القراءة والأفكار إلى تطبيقات عملية مستمرة',
-      'الحفاظ على وتيرة تعلّم منتظمة دون انقطاع',
+      'تحويل الحصيلة القرائية إلى تطبيق عملي أو نتاج أسبوعي ملموس',
+      'تركيز التعلم في مسار محوري بدل التشتت بين مصادر متعددة',
     ],
     lowChallenges: [
-      'تخصيص وقت قصير وواقعي للتعلّم أو القراءة وفق جدولك',
-      'التركيز على مجال أو كتاب واحد دون تشتت',
+      'ربط عشر دقائق قراءة يومية بعادة ثابتة لتفادي الانقطاع الطويل',
+      'التركيز على مهارة واحدة أو كتاب واحد حتى إتمامه بتدرج',
     ],
   },
 };
@@ -886,7 +889,11 @@ export const extractInsightsFromAnswers = (
   score: number,
   answers: Record<string, any>,
   conversationTexts: string[] = [],
-  userProfile?: UserProfile | null
+  userProfile?: UserProfile | null,
+  rankContextInput?: {
+    scores?: Record<string, number>;
+    completedAdvisors?: LifeAreaId[];
+  }
 ): { strengths: string[]; challenges: string[] } => {
   const strengths: string[] = [];
   const challenges: string[] = [];
@@ -900,6 +907,29 @@ export const extractInsightsFromAnswers = (
   const hasNegativeDialogue = /(فتور|انعزال|عزلة|وحدة|وحيد|تشتت|ضغط|إرهاق|ارهاق|أرق|ارق|ديون|عجز|لا أدخر|لا ادخر|تقصير|تسويف|أنام\s*4|ساعات\s*قليلة)/i.test(allDialogueText);
   const constraints = parseDialogueConstraints(combinedTexts, userProfile);
 
+  let domainRankContext: DomainRankContext | undefined;
+  if (rankContextInput?.scores) {
+    const canonical = computeCanonicalBalanceSummary(
+      rankContextInput.scores,
+      rankContextInput.completedAdvisors
+    );
+    const rankIdx = canonical.sortedDesc.findIndex((d) => d.id === advisor.id);
+    const rank = rankIdx >= 0 ? rankIdx + 1 : undefined;
+    domainRankContext = {
+      rank,
+      totalEvaluated: canonical.evaluatedCount,
+      averageScore: canonical.averageScore,
+      isTop: Boolean(
+        canonical.evaluatedCount >= 2 && rank !== undefined && rank <= 2 && score >= 6.5
+      ),
+      isBottleneck: Boolean(
+        canonical.evaluatedCount >= 2 && canonical.bottleneck?.id === advisor.id && score < 7.0
+      ),
+      topDomainTitle: canonical.strongest?.title,
+      bottleneckDomainTitle: canonical.bottleneck?.title,
+    };
+  }
+
   // Check explicit rating / open_text answers
   advisor.questions?.forEach((q) => {
     const val = answers[`${advisor.id}_${q.id}`];
@@ -912,63 +942,72 @@ export const extractInsightsFromAnswers = (
       if (val >= 8) {
         strengths.push(`${cleanTitle}: تقييم مرتفع (${val}/10)`);
       } else if (val <= 5) {
-        challenges.push(`${cleanTitle}: تراجع ملحوظ في هذا المؤشر (${val}/10)`);
+        challenges.push(`${cleanTitle}: مؤشر يحتاج أولوية تحسين (${val}/10)`);
       }
     } else if (q.type === 'open_text' && typeof val === 'string' && !isConfirmationOrMetaUtterance(val) && val.trim().length > 3) {
       const cleanVal = val.replace(/[؟?]+$/g, '').trim();
-      challenges.push(`التحدي المذكور: «${truncateArabicAtWordBoundary(cleanVal, 70)}»`);
+      if (score >= 6.5 && !/(مشكلة|ضغط|عجز|تراجع|صعب|تشتت|سهر|ديون|قلق|أرق|إرهاق)/i.test(cleanVal)) {
+        strengths.push(`مرتكز عملي في إجابتك: «${truncateArabicAtWordBoundary(cleanVal, 64)}»`);
+      } else {
+        challenges.push(`التحدي المذكور: «${truncateArabicAtWordBoundary(cleanVal, 70)}»`);
+      }
     }
   });
 
   // Extract constraint-aware domain insights from actual user dialogue
   if (advisor.id === 'health' && (constraints.hasLongWorkShift || constraints.hasShortSleep || constraints.compensatesOnWeekend)) {
-    strengths.push('الوعي الصريح بضغط ساعات العمل وتأثير قلة النوم على الطاقة اليومية');
+    strengths.push('إدراكك الدقيق لأثر ساعات الدوام وضغط النوم على حيويتك اليومية');
     challenges.push(
       constraints.sleepHours !== null
         ? `محدودية ساعات النوم الحالية (${constraints.sleepHours} ساعات) مع ضغط العمل الطويل`
         : 'محدودية ساعات النوم والراحة اليومية تحت ضغط جدول العمل'
     );
-    challenges.push('بناء تحسن تدريجي وواقعي في الراحة والنوم دون أهداف تتعارض مع الدوام');
+    challenges.push('تثبيت تحسن تدريجي في النوم والتعافي يتوافق مع ساعات دوامك');
   } else if (advisor.id === 'financial' && combinedTexts.length > 0) {
     if (constraints.mentionsDebt) {
-      strengths.push('الصراحة في تحديد الالتزامات والأقساط الحالية كخطوة أولى للإدارة المالية');
+      strengths.push('وضوحك في حصر الالتزامات والأقساط الحالية كقاعدة أولى لإصلاح الميزانية');
       challenges.push('تنظيم أولويات سداد الأقساط وحماية التدفق النقدي الشهري');
     } else if (constraints.mentionsIncomeLeak) {
-      strengths.push('الوعي بمواضع تسرب الدخل والرغبة في ضبط المصروفات');
-      challenges.push('مراقبة النفقات المتكررة وبناء صمام أمان مالي تدريجي');
+      strengths.push('رصدك المبكر لمواضع تسرب الدخل بما يسهّل ضبط المصاريف المتكررة');
+      challenges.push('تقليص النفقات المتكررة وتحويل الوفورات إلى احتياطي طوارئ ثابت');
     } else if (constraints.mentionsNoDebt) {
-      strengths.push('خلو السجل المالي من الديون مما يتيح مرونة أعلى للادخار المنظم');
+      strengths.push('خلو السجل المالي من الديون مما يمنحك هامش مرونة لبناء الادخار');
     }
   } else if ((advisor.id === 'social' || advisor.id === 'family') && constraints.mentionsIsolationOrFatigue) {
-    strengths.push('إدراك أهمية التواصل القريب رغم ضغوط الانشغال والتعب اليومي');
-    challenges.push('تخفيف الفتور عبر خطوات تواصل خفيفة ومريحة تلائم الطاقة والوقت المتاحين');
+    strengths.push('وعيك بقيمة التواصل القريب رغم ضغط الإرهاق ومحدودية الوقت');
+    challenges.push('كسر الفتور بخطوات تواصل خفيفة ومنتظمة تناسب طاقتك الأسبوعية');
   }
 
   const grounded = extractGroundedStrengthsAndChallenges(
     advisor.id,
     advisor.title,
     combinedTexts,
-    score
+    score,
+    domainRankContext
   );
 
   if (strengths.length === 0) {
     if (grounded.strengths.length > 0) {
       strengths.push(...grounded.strengths);
-    } else if (score >= 7 && !hasNegativeDialogue) {
-      strengths.push(...(DOMAIN_DEFAULT_INSIGHTS[advisor.id]?.highStrengths || [`استقرار واضح في ${advisor.title}`]));
+    } else if (score >= 6.5 && !hasNegativeDialogue) {
+      strengths.push(...(DOMAIN_DEFAULT_INSIGHTS[advisor.id]?.highStrengths || [`استقرار إيجابي في ${advisor.title}`]));
     } else {
-      strengths.push(...(DOMAIN_DEFAULT_INSIGHTS[advisor.id]?.lowStrengths || [`مبادرتك بمراجعة واقعك في ${advisor.title}`]));
+      strengths.push(...(DOMAIN_DEFAULT_INSIGHTS[advisor.id]?.lowStrengths || [`تحديد واقعي لأولوية التطوير في ${advisor.title}`]));
     }
+  } else if (grounded.strengths.length > 0 && strengths.length < 2) {
+    strengths.push(grounded.strengths[0]);
   }
 
   if (challenges.length === 0) {
     if (grounded.challenges.length > 0) {
       challenges.push(...grounded.challenges);
-    } else if (score >= 8 && !hasNegativeDialogue) {
-      challenges.push(...(DOMAIN_DEFAULT_INSIGHTS[advisor.id]?.highChallenges || [`مخاطر التراخي عند تزايد الضغوط اليومية`]));
+    } else if (score >= 6.5 && !hasNegativeDialogue) {
+      challenges.push(...(DOMAIN_DEFAULT_INSIGHTS[advisor.id]?.highChallenges || [`حماية زخم التقدم وتجنب الركود في ${advisor.title}`]));
     } else {
-      challenges.push(`عدم استقرار العادات الأساسية في ${advisor.title} تحت ضغط المهام اليومية`);
+      challenges.push(...(DOMAIN_DEFAULT_INSIGHTS[advisor.id]?.lowChallenges || [`بناء عادة أسبوعية ثابتة تدعم استقرار ${advisor.title}`]));
     }
+  } else if (grounded.challenges.length > 0 && challenges.length < 2) {
+    challenges.push(grounded.challenges[0]);
   }
 
   return {

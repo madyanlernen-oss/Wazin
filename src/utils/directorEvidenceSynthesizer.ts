@@ -9,7 +9,9 @@ import {
 import {
   DOMAIN_ARABIC_NAMES,
   getDomainArabicName,
+  inferDomainIdFromLabel,
   prefixLamArabic,
+  reconcileDirectorReportWithScores,
 } from './arabicDomainLabels';
 import {
   extractGroundedStrengthsAndChallenges,
@@ -17,6 +19,10 @@ import {
   normalizeArabicDialogueText,
   truncateArabicAtWordBoundary,
 } from './dialogueDeduplication';
+import {
+  computeCanonicalBalanceSummary,
+  computeCanonicalScoreSignature,
+} from './lifeBalanceMetrics';
 
 const ALL_DOMAINS: LifeAreaId[] = [
   'spiritual',
@@ -44,6 +50,7 @@ export interface DomainEvidenceSummary {
 export interface DirectorSynthesisInput {
   userProfile?: any;
   scores?: Record<string, number> | null;
+  completedAdvisors?: LifeAreaId[] | null;
   answers?: Record<string, any> | null;
   goals?: Record<string, string[]> | null;
   conversationHistories?: Record<string, any[]> | null;
@@ -94,11 +101,20 @@ export function extractAllDomainsEvidence(
   const histories = input.conversationHistories || {};
   const insights = input.stationInsights || {};
   const advisorSummaries = input.advisorSummaries || {};
+  const canonical = computeCanonicalBalanceSummary(scores);
 
   return ALL_DOMAINS.map((domainId) => {
     const domainTitle = DOMAIN_ARABIC_NAMES[domainId];
     // Single Source of Truth: always canonical numeric score from Wheel of Life scores
     const score = Number(scores[domainId] || 0);
+    const rankIdx = canonical.sortedDesc.findIndex((d) => d.id === domainId);
+    const rank = rankIdx >= 0 ? rankIdx + 1 : undefined;
+    const isTop = Boolean(
+      canonical.evaluatedCount >= 2 && rank !== undefined && rank <= 2 && score >= 6.5
+    );
+    const isBottleneck = Boolean(
+      canonical.evaluatedCount >= 2 && canonical.bottleneck?.id === domainId && score < 7.0
+    );
 
     // 1. Conversation history substantive user messages
     const historyMsgs = extractMessagesFromAnyHistory(histories[domainId] || []);
@@ -169,7 +185,16 @@ export function extractAllDomainsEvidence(
       domainId,
       domainTitle,
       userMessages,
-      score
+      score,
+      {
+        rank,
+        totalEvaluated: canonical.evaluatedCount,
+        averageScore: canonical.averageScore,
+        isTop,
+        isBottleneck,
+        topDomainTitle: canonical.strongest?.title,
+        bottleneckDomainTitle: canonical.bottleneck?.title,
+      }
     );
 
     // Filter out generic boilerplate strengths or solution sentences mistakenly stored as challenges
@@ -551,12 +576,14 @@ export function generateEvidenceGroundedDirectorReport(
   input: DirectorSynthesisInput
 ): DirectorSummaryReport {
   const evidences = extractAllDomainsEvidence(input);
+  const canonical = computeCanonicalBalanceSummary(input.scores, input.completedAdvisors);
+  const evById = new Map(evidences.map((e) => [e.domainId, e]));
   const evaluated = evidences.filter((e) => e.score > 0);
   const pool = evaluated.length > 0 ? evaluated : evidences;
   const sortedDesc = [...pool].sort((a, b) => b.score - a.score);
-  const strongest = sortedDesc[0] || evidences[0];
-  const bottleneck = sortedDesc[sortedDesc.length - 1] || evidences[evidences.length - 1];
-  const secondWeakest = sortedDesc.length > 1 ? sortedDesc[sortedDesc.length - 2] : bottleneck;
+  const strongest = (canonical.strongest && evById.get(canonical.strongest.id)) || sortedDesc[0] || evidences[0];
+  const bottleneck = (canonical.bottleneck && evById.get(canonical.bottleneck.id)) || sortedDesc[sortedDesc.length - 1] || evidences[evidences.length - 1];
+  const secondWeakest = (canonical.secondWeakest && evById.get(canonical.secondWeakest.id)) || (sortedDesc.length > 1 ? sortedDesc[sortedDesc.length - 2] : bottleneck);
 
   // Build unified domain action plans (single source for BOTH Section 2 and Section 5)
   const rankMap = new Map<LifeAreaId, number>();
@@ -569,16 +596,11 @@ export function generateEvidenceGroundedDirectorReport(
   );
   const planByDomainId = new Map(unifiedPlans.map((p) => [p.ev.domainId, p]));
 
-  const avgNum =
-    evaluated.length > 0
-      ? Number((evaluated.reduce((sum, e) => sum + e.score, 0) / evaluated.length).toFixed(1))
-      : 5.0;
+  const avgNum = canonical.evaluatedCount > 0 ? canonical.averageScore : 5.0;
   const balanceIndexLabel =
-    avgNum >= 8.0
-      ? 'مرحلة التناغم والنمو المستدام'
-      : avgNum >= 6.5
-        ? 'مرحلة البناء المتوازن وتوسيع نقطة الارتكاز'
-        : 'مرحلة إعادة التأسيس ومعالجة عنق الزجاجة';
+    canonical.evaluatedCount > 0
+      ? canonical.coordinatorStageLabel
+      : 'مرحلة إعادة التأسيس ومعالجة عنق الزجاجة';
 
   const userName = String(input.userProfile?.name || '').trim();
   const status = String(input.userProfile?.employmentStatus || input.userProfile?.workStatus || '').trim();
@@ -752,5 +774,94 @@ export function generateEvidenceGroundedDirectorReport(
     readyToPromoteQueue,
     directorGoldenRule: `توازنك يبدأ من خطوة صادقة تلائم واقعك في ${bottleneck.domainTitle} وتستند إلى رسوخك في ${strongest.domainTitle}.`,
     generatedAt: new Date().toISOString(),
+    scoreSignature: computeCanonicalScoreSignature(input.scores, input.completedAdvisors),
   };
+}
+
+/**
+ * Keeps any existing Director Summary report strictly aligned with live dimension scores.
+ * Whenever a user completes or re-evaluates any dimension (causing score/stage/bottleneck/strongest
+ * drift against the cached report), changed sections and coordinator diagnoses dynamically refresh.
+ */
+export function syncOrRefreshDirectorReport(
+  existingReport: DirectorSummaryReport | null | undefined,
+  input: DirectorSynthesisInput
+): DirectorSummaryReport | null {
+  if (!existingReport) return null;
+
+  const isStudentProfile = String(
+    input.userProfile?.employmentStatus || input.userProfile?.workStatus || ''
+  ).includes('طالب');
+  const canonical = computeCanonicalBalanceSummary(input.scores, input.completedAdvisors);
+  const liveSignature = computeCanonicalScoreSignature(input.scores, input.completedAdvisors);
+  const grounded = generateEvidenceGroundedDirectorReport(input);
+
+  const reportBestId =
+    inferDomainIdFromLabel(existingReport.strongestSynergy?.domainsInvolved?.[0]) ||
+    inferDomainIdFromLabel(existingReport.strongestSynergy?.title);
+  const reportBottleneckId =
+    inferDomainIdFromLabel(existingReport.criticalBottleneck?.domain) ||
+    inferDomainIdFromLabel(existingReport.criticalBottleneck?.title);
+
+  const changedDomains = new Set<string>();
+  const oldBreakdownMap = new Map<string, DomainDeepBreakdownItem>();
+  if (Array.isArray(existingReport.domainBreakdown)) {
+    for (const d of existingReport.domainBreakdown) {
+      const domId = inferDomainIdFromLabel(d?.domainTitle);
+      if (!domId) continue;
+      oldBreakdownMap.set(domId, d);
+      const liveVal = Number(input.scores?.[domId] || 0);
+      const oldVal = Number(d?.score || 0);
+      if (Math.abs(liveVal - oldVal) >= 0.05) {
+        changedDomains.add(domId);
+      }
+    }
+  }
+
+  const hasDrifted =
+    changedDomains.size > 0 ||
+    (typeof existingReport.scoreSignature === 'string' &&
+      existingReport.scoreSignature !== liveSignature) ||
+    (typeof existingReport.overallBalanceScore === 'number' &&
+      Math.abs(existingReport.overallBalanceScore - canonical.averageScore) >= 0.05) ||
+    (canonical.strongest && reportBestId !== canonical.strongest.id) ||
+    (canonical.bottleneck && reportBottleneckId !== canonical.bottleneck.id);
+
+  const mergedDomainBreakdown =
+    hasDrifted || !Array.isArray(existingReport.domainBreakdown) || existingReport.domainBreakdown.length < 8
+      ? (grounded.domainBreakdown || []).map((freshItem) => {
+          const domId = inferDomainIdFromLabel(freshItem.domainTitle);
+          if (domId && !changedDomains.has(domId) && oldBreakdownMap.has(domId)) {
+            return oldBreakdownMap.get(domId)!;
+          }
+          return freshItem;
+        })
+      : existingReport.domainBreakdown;
+
+  const merged: DirectorSummaryReport = hasDrifted
+    ? {
+        ...grounded,
+        domainBreakdown: mergedDomainBreakdown,
+        generatedAt: existingReport.generatedAt || grounded.generatedAt,
+        scoreSignature: liveSignature,
+      }
+    : {
+        ...grounded,
+        ...existingReport,
+        overallBalanceScore: existingReport.overallBalanceScore ?? grounded.overallBalanceScore,
+        rootCauseChain: existingReport.rootCauseChain || grounded.rootCauseChain,
+        domainBreakdown: mergedDomainBreakdown,
+        readyToPromoteQueue:
+          Array.isArray(existingReport.readyToPromoteQueue) &&
+          existingReport.readyToPromoteQueue.length > 0
+            ? existingReport.readyToPromoteQueue
+            : grounded.readyToPromoteQueue,
+        scoreSignature: liveSignature,
+      };
+
+  return reconcileDirectorReportWithScores(
+    reconcileSectionQuadrantsAndHabits(merged, isStudentProfile),
+    input.scores,
+    input.completedAdvisors
+  );
 }

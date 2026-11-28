@@ -95,22 +95,23 @@ export const DEMO_GOALS: Record<LifeAreaId, string[]> = {
 };
 
 export const DEMO_DIRECTOR_REPORT: DirectorSummaryReport = {
+  overallBalanceScore: 8.4,
   overallDiagnosis:
-    'تظهر منظومة حياتك نضجاً وتناغماً استثنائياً؛ حيث توفر السكينة الروحية والوضوح المهني ركيزة قيادية صلبة لبقية جوانب حياتك. نقاط التوازن تعكس التزاماً واعياً، بينما يظل التحدي الأساسي هو حماية جودة النوم وأوقات التعافي البدني من تسلل ضغوط العمل السريعة.',
-  balanceIndexLabel: 'منظومة متقدمة ومتناغمة (مستوى نضج قيادي)',
+    'تظهر منظومة حياتك نضجاً وتناغماً بمعدل عام (8.4/10)؛ حيث يبرز الجانب الروحي والسكينة (8.9/10) والإنجاز المهني (8.7/10) كركيزة صلبة لبقية جوانب حياتك، بينما يظل التحدي الأبرز هو رفع جودة الحضور في الجانب الاجتماعي والعلاقات (8.0/10) وتخصيص وقت تعافٍ بدني منتظم.',
+  balanceIndexLabel: 'مرحلة التناغم والنمو المستدام',
   strongestSynergy: {
     title: 'تكامل السكينة الروحية مع الإنتاجية المهنية',
     description:
-      'وضوح بوصلتك القيمية وسلامك القلبي يمنحانك حضوراً ذهنياً فائقاً وقدرة عالية على اتخاذ القرارات الحاسمة بهدوء واتزان داخل بيئة العمل.',
-    domainsInvolved: ['الجانب الروحي', 'الجانب المهني'],
+      'تقدّمك في الجانب الروحي والسكينة بدرجة 8.9/10 يمنحك حضوراً ذهنياً فائقاً وقدرة على إدارة قراراتك المهنية بثبات واتزان.',
+    domainsInvolved: ['الجانب الروحي والسكينة', 'الجانب المهني والوظيفي'],
   },
   criticalBottleneck: {
-    title: 'حماية وقت التعافي والنوم العميق',
+    title: 'فجوة الجانب الاجتماعي والعلاقات وتوازن الوقت',
     impact:
-      'تأخير موعد النوم بسبب مراجعة رسائل العمل يقلل من كفاءة التعافي العصبي بنسبة 25%، مما يفرض ضغطاً غير محسوس على المزاج الصباحي.',
+      'سجّل الجانب الاجتماعي والعلاقات أدنى درجة في عجلة حياتك الحالية (8.0/10) مقارنةً بمتوسطك العام (8.4/10)، مما يتطلب تواصلاً اجتماعياً أعمق وأكثر انتقاءً.',
     recommendation:
-      'تثبيت طقس الإغلاق الرقمي في العاشرة والربع مساءً وجعل غرفة النوم خالية تماماً من الشاشات الذكية.',
-    domain: 'الجانب الصحي',
+      'حماية لقاء نوعي أسبوعي مع الأصدقاء الداعمين والاعتذار اللبق عن الالتزامات المستنزفة مع تثبيت طقس الإغلاق الرقمي.',
+    domain: 'الجانب الاجتماعي والعلاقات',
   },
   keystoneHabits: [
     {
@@ -290,6 +291,7 @@ export function activateDemoMode(): StoredAppState {
       return day;
     });
     plan.currentDay = 13;
+    plan.isDemoPlan = true;
     saveThirtyDayPlanToStorage(plan);
   }
 
@@ -363,6 +365,13 @@ export function isDemoModeActive(): boolean {
 export function exitDemoMode(): void {
   try {
     localStorage.removeItem(DEMO_STORAGE_FLAG_KEY);
+    const rawPlan = localStorage.getItem('wazan_30day_plan_v1');
+    if (rawPlan) {
+      const parsedPlan = JSON.parse(rawPlan);
+      if (parsedPlan && parsedPlan.isDemoPlan === true) {
+        localStorage.removeItem('wazan_30day_plan_v1');
+      }
+    }
   } catch {
     // ignore
   }

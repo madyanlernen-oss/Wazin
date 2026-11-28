@@ -41,16 +41,23 @@ import {
   setCoordinatorUnlockedInStorage,
   getStoredDashboardTab,
   saveStoredDashboardTab,
+  loadChatHistoryFromStorage,
   clearChatHistoryFromStorage,
   WAZAN_CHAT_HISTORY_KEY,
   WAZAN_ADVISOR_CHATS_KEY,
   WAZAN_EVAL_ACTIVE_DOMAIN_KEY,
 } from './utils/storage';
+import { syncOrRefreshDirectorReport } from './utils/directorEvidenceSynthesizer';
 import {
   activateDemoMode,
   isDemoModeActive,
   exitDemoMode,
 } from './utils/demoMode';
+import {
+  clearStoredAssessmentSnapshots,
+  recordLiveAssessmentSnapshot,
+} from './utils/lifeBalanceMetrics';
+import { computePlanGamificationStats } from './utils/thirtyDayPlanGenerator';
 
 export default function App() {
   const [appState, setAppState] = useState<StoredAppState>(() => {
@@ -240,17 +247,22 @@ export default function App() {
       setIsDemoMode(true);
     } else {
       exitDemoMode();
+      clearThirtyDayPlanFromStorage();
       clearChatHistoryFromStorage(undefined, WAZAN_CHAT_HISTORY_KEY);
       clearChatHistoryFromStorage(undefined, WAZAN_ADVISOR_CHATS_KEY);
       try {
         localStorage.removeItem(WAZAN_EVAL_ACTIVE_DOMAIN_KEY);
         localStorage.removeItem('wazan_advisor_chats');
         localStorage.removeItem('wazan_added_goals');
-      localStorage.removeItem('wazan_added_plan_goals');
+        localStorage.removeItem('wazan_added_plan_goals');
+        localStorage.removeItem('wazan_eisenhower_goals');
+        localStorage.removeItem('wazan_eval_chats');
+        localStorage.removeItem('wazan_eval_insights');
       } catch {
         // ignore
       }
       setIsDemoMode(false);
+      clearStoredAssessmentSnapshots();
       const fresh = getDefaultInitialState();
       setAppState({
         ...fresh,
@@ -348,12 +360,45 @@ export default function App() {
         [advisorId]: Date.now(),
       };
 
+      const existingPlan = getStoredThirtyDayPlan();
+      const syncedPlan = existingPlan
+        ? syncThirtyDayPlanWithScores(existingPlan, newScores).plan
+        : prev.thirtyDayPlan;
+
+      let refreshedReport = prev.directorReport;
+      if (prev.directorReport) {
+        let conversationHistories: Record<string, any[]> = {};
+        let stationInsights: Record<string, any> = {};
+        try {
+          conversationHistories = loadChatHistoryFromStorage(WAZAN_CHAT_HISTORY_KEY) || {};
+          const rawIns = localStorage.getItem('wazan_eval_insights');
+          if (rawIns) {
+            const parsed = JSON.parse(rawIns);
+            if (parsed && typeof parsed === 'object') stationInsights = parsed;
+          }
+        } catch {
+          // ignore
+        }
+        refreshedReport = syncOrRefreshDirectorReport(prev.directorReport, {
+          userProfile: prev.userProfile,
+          scores: newScores,
+          completedAdvisors: newCompleted,
+          answers: newAnswers,
+          goals: prev.goals,
+          conversationHistories,
+          stationInsights,
+          focusArea: prev.userProfile?.currentFocus,
+        });
+      }
+
       const nextState: StoredAppState = {
         ...prev,
         completedAdvisors: newCompleted,
         completedDates: newCompletedDates,
         scores: newScores,
         answers: newAnswers,
+        thirtyDayPlan: syncedPlan,
+        directorReport: refreshedReport,
       };
 
       try {
@@ -361,9 +406,11 @@ export default function App() {
         if (newCompleted.length >= 8) {
           setCoordinatorUnlockedInStorage(true);
         }
-        const existingPlan = getStoredThirtyDayPlan();
-        if (existingPlan) {
-          syncThirtyDayPlanWithScores(existingPlan, newScores);
+        if (!isDemoModeActive()) {
+          const completedTasksCount = syncedPlan
+            ? computePlanGamificationStats(syncedPlan).completedTasks
+            : 0;
+          recordLiveAssessmentSnapshot(newScores, newCompleted, completedTasksCount);
         }
         commitSucceeded = true;
       } catch {
@@ -378,42 +425,6 @@ export default function App() {
 
   // Handler: Reset a single advisor's station for re-evaluation (strict session isolation)
   const handleResetAdvisorStation = (advisorId: LifeAreaId) => {
-    setAppState((prev) => {
-      const newCompleted = prev.completedAdvisors.filter((id) => id !== advisorId);
-      const newScores = {
-        ...prev.scores,
-        [advisorId]: 0,
-      };
-      const newCompletedDates = { ...(prev.completedDates || {}) };
-      delete newCompletedDates[advisorId];
-
-      const cleanedAnswers: Record<string, any> = {};
-      for (const [key, val] of Object.entries(prev.answers || {})) {
-        if (key === advisorId || key.startsWith(`${advisorId}_`)) {
-          continue;
-        }
-        cleanedAnswers[key] = val;
-      }
-
-      const nextState: StoredAppState = {
-        ...prev,
-        completedAdvisors: newCompleted,
-        scores: newScores,
-        answers: cleanedAnswers,
-        completedDates: newCompletedDates,
-      };
-      saveStoredState(nextState);
-      if (newCompleted.length < 8) {
-        setCoordinatorUnlockedInStorage(false);
-        saveStoredDashboardTab('dashboard');
-      }
-      const existingPlan = getStoredThirtyDayPlan();
-      if (existingPlan) {
-        syncThirtyDayPlanWithScores(existingPlan, newScores);
-      }
-      return nextState;
-    });
-
     clearChatHistoryFromStorage(advisorId, WAZAN_CHAT_HISTORY_KEY);
     clearChatHistoryFromStorage(advisorId, WAZAN_ADVISOR_CHATS_KEY);
     try {
@@ -434,6 +445,77 @@ export default function App() {
     } catch {
       // ignore
     }
+
+    setAppState((prev) => {
+      const newCompleted = prev.completedAdvisors.filter((id) => id !== advisorId);
+      const newScores = {
+        ...prev.scores,
+        [advisorId]: 0,
+      };
+      const newCompletedDates = { ...(prev.completedDates || {}) };
+      delete newCompletedDates[advisorId];
+
+      const cleanedAnswers: Record<string, any> = {};
+      for (const [key, val] of Object.entries(prev.answers || {})) {
+        if (key === advisorId || key.startsWith(`${advisorId}_`)) {
+          continue;
+        }
+        cleanedAnswers[key] = val;
+      }
+
+      const existingPlan = getStoredThirtyDayPlan();
+      const syncedPlan = existingPlan
+        ? syncThirtyDayPlanWithScores(existingPlan, newScores).plan
+        : prev.thirtyDayPlan;
+
+      let refreshedReport: DirectorSummaryReport | null = null;
+      if (prev.directorReport && newCompleted.length > 0) {
+        let conversationHistories: Record<string, any[]> = {};
+        let stationInsights: Record<string, any> = {};
+        try {
+          conversationHistories = loadChatHistoryFromStorage(WAZAN_CHAT_HISTORY_KEY) || {};
+          const rawIns = localStorage.getItem('wazan_eval_insights');
+          if (rawIns) {
+            const parsed = JSON.parse(rawIns);
+            if (parsed && typeof parsed === 'object') stationInsights = parsed;
+          }
+        } catch {
+          // ignore
+        }
+        refreshedReport = syncOrRefreshDirectorReport(prev.directorReport, {
+          userProfile: prev.userProfile,
+          scores: newScores,
+          completedAdvisors: newCompleted,
+          answers: cleanedAnswers,
+          goals: prev.goals,
+          conversationHistories,
+          stationInsights,
+          focusArea: prev.userProfile?.currentFocus,
+        });
+      }
+
+      const nextState: StoredAppState = {
+        ...prev,
+        completedAdvisors: newCompleted,
+        scores: newScores,
+        answers: cleanedAnswers,
+        completedDates: newCompletedDates,
+        thirtyDayPlan: syncedPlan,
+        directorReport: refreshedReport,
+      };
+      saveStoredState(nextState);
+      if (newCompleted.length < 8) {
+        setCoordinatorUnlockedInStorage(false);
+        saveStoredDashboardTab('dashboard');
+      }
+      if (!isDemoModeActive() && newCompleted.length > 0) {
+        const completedTasksCount = syncedPlan
+          ? computePlanGamificationStats(syncedPlan).completedTasks
+          : 0;
+        recordLiveAssessmentSnapshot(newScores, newCompleted, completedTasksCount);
+      }
+      return nextState;
+    });
   };
 
   // Handler: Start a fresh new weekly assessment cycle
@@ -441,6 +523,18 @@ export default function App() {
     setSelectedAdvisorId('spiritual');
     setWeeklySessionKey((k) => k + 1);
     setAppState((prev) => {
+      if (!isDemoModeActive() && prev.completedAdvisors.length > 0) {
+        const currentPlan = getStoredThirtyDayPlan();
+        const completedTasksCount = currentPlan
+          ? computePlanGamificationStats(currentPlan).completedTasks
+          : 0;
+        recordLiveAssessmentSnapshot(
+          prev.scores,
+          prev.completedAdvisors,
+          completedTasksCount,
+          true
+        );
+      }
       const resetScores: Record<string, number> = {};
       const resetGoals: Record<string, string[]> = {};
       ADVISORS_LIST.forEach((adv) => {
@@ -597,6 +691,7 @@ export default function App() {
   // Handler: Reset Profile
   const handleResetProfile = () => {
     exitDemoMode();
+    clearStoredAssessmentSnapshots();
     setIsDemoMode(false);
     setCoordinatorUnlockedInStorage(false);
     const fresh = getDefaultInitialState();
@@ -797,6 +892,8 @@ export default function App() {
               onStartEvaluation={handleStartNewWeeklyAssessment}
               onStartNewWeeklyAssessment={handleStartNewWeeklyAssessment}
               lockedDirectorNoticeSeq={lockedDirectorNoticeSeq}
+              isDemoMode={isDemoMode}
+              thirtyDayPlan={appState.thirtyDayPlan}
               theme={theme}
             />
           )}

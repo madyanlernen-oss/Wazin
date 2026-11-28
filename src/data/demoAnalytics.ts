@@ -214,11 +214,11 @@ export const ONE_YEAR_MONTHLY_HISTORY: MonthData[] = [
   {
     month: '2026-11',
     monthName: 'نوفمبر 2026 (الشهر الحالي)',
-    averageScore: 8.2,
-    highlight: 'نضج منظومة الحياة: 82% نسبة التناغم وانسجام تام بين العمل والسكينة.',
+    averageScore: 8.4,
+    highlight: 'نضج منظومة الحياة: تناغم متوازن عبر الأبعاد الثمانية مع استقرار روحي ومهني متقدم.',
     completedTasks: 46,
-    topArea: 'الجانب المهني والروحي',
-    bottleneckArea: 'الحفاظ على الاستدامة',
+    topArea: 'الجانب الروحي والسكينة',
+    bottleneckArea: 'الجانب الاجتماعي والعلاقات',
     scores: {
       spiritual: 8.9,
       financial: 8.4,

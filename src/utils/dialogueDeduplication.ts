@@ -1037,21 +1037,292 @@ export function syncReplyScoreWithCanonicalScore(
     .trim();
 }
 
+export type ScoreTier = 'thriving' | 'solid' | 'developing' | 'priority';
+
+export interface DomainRankContext {
+  rank?: number;
+  totalEvaluated?: number;
+  averageScore?: number;
+  isTop?: boolean;
+  isBottleneck?: boolean;
+  topDomainTitle?: string;
+  bottleneckDomainTitle?: string;
+}
+
+export function resolveScoreTier(score: number): ScoreTier {
+  if (score >= 8.0) return 'thriving';
+  if (score >= 6.5) return 'solid';
+  if (score >= 5.0) return 'developing';
+  return 'priority';
+}
+
+interface DomainTierCopy {
+  strength: string;
+  risk: string;
+  priority: string;
+}
+
+interface DomainCopyProfile {
+  anchor: string;
+  tiers: Record<ScoreTier, DomainTierCopy>;
+}
+
+const DOMAIN_TIER_PROFILES: Record<string, DomainCopyProfile> = {
+  spiritual: {
+    anchor: 'الحضور الروحي والسكينة',
+    tiers: {
+      thriving: {
+        strength: 'سكينة روحية متجذرة تمنحك ثباتاً داخلياً وسط ضغوط الأيام',
+        risk: 'تحوّل العبادات والأوراد إلى إيقاع اعتيادي قد يقلل عمق الخشوع والتدبر',
+        priority: 'حماية خلوة تأملية نوعية واستثمار هذا الصفاء كمرساة لباقي أبعادك',
+      },
+      solid: {
+        strength: 'صلة روحية مطمئنة فوق المتوسط تحفظ اتزانك النفسي واليومي',
+        risk: 'تذبذب الحضور القلبي أو تأجيل الورد اليومي عند اشتداد المهام',
+        priority: 'تثبيت وقت قصير ثابت للسكينة اليومية للانتقال إلى رسوخ أعمق',
+      },
+      developing: {
+        strength: 'حضور فطري لفترات الهدوء الروحي يسهل البناء عليه بوتيرة أوضح',
+        risk: 'انقطاع الإيقاع الروحي مع ازدحام الجدول مما يضعف صفاء التركيز',
+        priority: 'الالتزام بورد صباحي أو مسائي خفيف لمدة خمس دقائق يسهل دوامه',
+      },
+      priority: {
+        strength: 'مراجعة صادقة لواقع تغذيتك الروحية تمهيداً لاستعادة السكينة',
+        risk: 'غياب مرساة روحية منتظمة يترك يومك أكثر عرضة للتشتت والضغط',
+        priority: 'تثبيت ركيزة يومية قصيرة لا تتجاوز خمس دقائق بعد الفجر أو قبل النوم',
+      },
+    },
+  },
+  financial: {
+    anchor: 'الانضباط المالي والتدفق النقدي',
+    tiers: {
+      thriving: {
+        strength: 'انضباط مالي متين يمنحك أماناً وقدرة مريحة على التخطيط الهادئ',
+        risk: 'بقاء الفائض دون توظيف منظم أو تساهل طفيف في المصاريف الكمالية',
+        priority: 'توجيه الفائض نحو أهداف ادخارية واستثمارية واضحة ومحصّنة',
+      },
+      solid: {
+        strength: 'إدارة مالية متزنة فوق المتوسط تغطي الأساسيات دون ارتباك حاد',
+        risk: 'تسرب تدريجي في النفقات الصغيرة يحدّ من تسارع نمو مدخراتك',
+        priority: 'رفع نسبة الادخار الثابت ومراجعة المصاريف الأسبوعية المتكررة',
+      },
+      developing: {
+        strength: 'تغطية معقولة للاحتياجات الرئيسية مع قابلية واضحة لضبط الهدر',
+        risk: 'هشاشة هامش السيولة أمام المصاريف الطارئة لغياب سقف للمتغيرات',
+        priority: 'بناء ميزانية أسبوعية واضحة وعزل مبلغ طوارئ ثابت بداية الشهر',
+      },
+      priority: {
+        strength: 'رؤية مباشرة لنقاط الضغط المالي دون تجميل، وهي بداية التصحيح',
+        risk: 'ضغط الالتزامات وتآكل السيولة يولّدان توتراً يمتد لقراراتك اليومية',
+        priority: 'حصر التسربات المالية فوراً ووضع خطة سداد وادخار واقعية بالأولوية',
+      },
+    },
+  },
+  career: {
+    anchor: 'المسار المهني وجودة الإنجاز',
+    tiers: {
+      thriving: {
+        strength: 'زخم مهني وإنجازي مرتفع يعكس كفاءة عالية وانضباطاً عملياً لافتاً',
+        risk: 'خطر الإرهاق الصامت أو تمدد ساعات العمل على حساب مساحة الراحة',
+        priority: 'تعظيم الأثر عبر تفويض الروتينيات وحماية حدود التعافي اليومي',
+      },
+      solid: {
+        strength: 'أداء مهني مستقر يحقق مهامك الرئيسية بموثوقية واستمرارية طيبة',
+        risk: 'الاكتفاء بالوتيرة المعتادة أو تشتت التركيز في مهام ثانوية تبطئ الترقّي',
+        priority: 'حجز كتلة تركيز عميق للمهمة الأعلى أثراً وتطوير مهارة فارقة',
+      },
+      developing: {
+        strength: 'التزام ملموس بمسؤوليات العمل رغم تداخل المهام وتعدد المطلوب',
+        risk: 'تراكم المهام المؤجلة واستنزاف الإنتاجية في الاستجابات السريعة',
+        priority: 'إعادة ترتيب يومك وفق قاعدة الأولويات الثلاث وتقليل المقاطعات',
+      },
+      priority: {
+        strength: 'تشخيص واضح لمواضع التعثر المهني يفتح الباب لإعادة ضبط المسار',
+        risk: 'تباطؤ الإنجاز واستنزاف الدافعية يضغطان على شعورك بالكفاءة',
+        priority: 'تبسيط العبء المهني في هدف أسبوعي واحد قابل للحسم والقياس',
+      },
+    },
+  },
+  personal: {
+    anchor: 'التوازن النفسي والمساحة الذاتية',
+    tiers: {
+      thriving: {
+        strength: 'نضج شخصي وتوازن داخلي رفيع يدعم وضوح قراراتك وثبات مزاجك',
+        risk: 'انحسار التجديد الإبداعي أو الهوايات عند تولي مسؤوليات إضافية',
+        priority: 'حفظ مساحة شغف حرة غير مرتبطة بالإنتاجية لصيانة المرونة النفسية',
+      },
+      solid: {
+        strength: 'تماسك نفسي إيجابي وقدرة طيبة على احتواء متغيرات وضغوط اليوم',
+        risk: 'ضيق المساحة الذاتية الهادئة أحياناً عندما تتزاحم التزامات الآخرين',
+        priority: 'تخصيص ثلاثين دقيقة أسبوعية لهواية أو تدوين يعيد شحن شغفك',
+      },
+      developing: {
+        strength: 'إدراك مبكر لحاجتك إلى التهدئة الشخصية قبل تراكم العبء النفسي',
+        risk: 'تقلب الإيقاع المزاجي لغياب حدود واضحة بين واجباتك ومساحة راحتك',
+        priority: 'اعتماد عادة تفريغ ذهني يومية قصيرة واستعادة نشاط شخصي مبهج',
+      },
+      priority: {
+        strength: 'مكاشفة صريحة للضغط النفسي أو الفراغ الذاتي تمهّد لاستعادة توازنك',
+        risk: 'انحسار المتنفس الشخصي يرفع قابلية الاحتراق وتآكل الرضا العام',
+        priority: 'تخفيف الأعباء الاختيارية وتثبيت مساحة راحة يومية غير مشروطة',
+      },
+    },
+  },
+  learning: {
+    anchor: 'النمو المعرفي واكتساب المهارات',
+    tiers: {
+      thriving: {
+        strength: 'حيوية معرفية وتعلّم نشط يرفعان مرونتك الفكرية وميزتك العملية',
+        risk: 'تسارع التلقي النظري بدرجة تتجاوز تحويله إلى تطبيق أو نتاج عملي',
+        priority: 'تحويل حصيلتك المعرفية هذا الشهر إلى تطبيق عملي أو مشروع مصغّر',
+      },
+      solid: {
+        strength: 'استمرارية معرفية مطمئنة تحفظ يقظتك الفكرية وتراكمك المهاري',
+        risk: 'توزّع القراءة على مسارات متفرقة مما يبطئ تعميق المهارة المحورية',
+        priority: 'حصر التعلّم في مهارة واحدة لأربعة أسابيع مع تلخيص تطبيقي أسبوعي',
+      },
+      developing: {
+        strength: 'فضول معرفي ورغبة صادقة في التطور رغم محدودية الوقت المتاح',
+        risk: 'طول فترات الانقطاع عن القراءة والتدريب بانتظار أوقات فراغ مثالية',
+        priority: 'ربط عشر دقائق تعلّم يومية بعادة قائمة لترسيخ الإيقاع دون عبء',
+      },
+      priority: {
+        strength: 'تحديد صريح لفجوة التعلّم ييسّر رسم نقطة انطلاق عملية ومباشرة',
+        risk: 'تجمّد المهارات أمام المتغيرات المتسارعة يقلص الثقة والفرص المستقبلية',
+        priority: 'اختيار مصدر واحد مبسّط لبدء التعلّم بربع ساعة مرتين أسبوعياً',
+      },
+    },
+  },
+  family: {
+    anchor: 'الترابط الأسري وجودة الحضور',
+    tiers: {
+      thriving: {
+        strength: 'دفء أسري وحضور موثوق يشكلان قاعدة أمان عاطفي راسخة في بيتك',
+        risk: 'اعتياد التواجد الشكلي وسط الشاشات بما يقلص جودة الإنصات العميق',
+        priority: 'ابتكار لقاء أسري دوري خالٍ من الأجهزة يجدد المودة والذكريات',
+      },
+      solid: {
+        strength: 'استقرار أسري إيجابي يقوم على التقدير والتواصل الودي المعتاد',
+        risk: 'زحف انشغالات العمل على جلسات الحوار الهادئة في بعض أيام الأسبوع',
+        priority: 'تثبيت نصف ساعة نوعية مع الأسرة دون مقاطعات رقمية منتصف الأسبوع',
+      },
+      developing: {
+        strength: 'تمسّك قلبي بصلة الأسرة ونية صادقة لتحسين الحضور رغم الانشغال',
+        risk: 'اقتصار التفاعل العائلي على المهام اليومية السريعة يضعف القرب الدافئ',
+        priority: 'جدولة جلسة أسبوعية أو اتصال هادئ ثابت الموعد مع أقرب أفراد الأسرة',
+      },
+      priority: {
+        strength: 'التفات واعٍ لتراجع الوصل الأسري يضع ترميم القرب في مقدمة أولوياتك',
+        risk: 'اتساع الفجوة العاطفية داخل البيت يضاعف الإحساس بالثقل والعزلة',
+        priority: 'المبادرة بخطوة وصل لطيفة ومتدرجة هذا الأسبوع لإعادة دفء التواصل',
+      },
+    },
+  },
+  social: {
+    anchor: 'شبكة العلاقات والدعم الاجتماعي',
+    tiers: {
+      thriving: {
+        strength: 'دائرة اجتماعية دافئة ومثمرة تغذي لديك الشعور بالانتماء والمساندة',
+        risk: 'تمدد المجاملات والالتزامات الاجتماعية على حساب طاقتك وخصوصيتك',
+        priority: 'موازنة عطائك الاجتماعي مع التركيز على العلاقات الأعمق أثراً',
+      },
+      solid: {
+        strength: 'اتزان اجتماعي صحي يجمع بين الصحبة الطيبة واحترام حدود طاقتك',
+        risk: 'فتور طفيف في المبادرة مع الأصدقاء المقربين خلال الفترات المزدحمة',
+        priority: 'تنشيط التواصل مع صديق تثق به عبر لقاء قصير ومريح مرتين شهرياً',
+      },
+      developing: {
+        strength: 'انتقائية واعية تبحث عن صحبة مريحة تحفظ هدوءك ولا تستنزف يومك',
+        risk: 'تغليب الانسحاب بدافع الإرهاق مما يقلّص شبكة المساندة عند الأزمات',
+        priority: 'كسر الانقطاع برسالة تفقد دافئة أو لقاء سريع أسبوعياً مع شخص مقرب',
+      },
+      priority: {
+        strength: 'إقرار واضح بالحاجة إلى صحبة داعمة ومريحة يخفف ثقل الانفراد',
+        risk: 'امتداد العزلة يضعف التنفيس العاطفي ويزيد وطأة الضغوط الفردية',
+        priority: 'بناء تواصل أسبوعي منخفض الجهد مع دائرة واحدة آمنة وداعمة',
+      },
+    },
+  },
+  health: {
+    anchor: 'الطاقة البدنية وجودة النوم',
+    tiers: {
+      thriving: {
+        strength: 'لياقة وحيوية بدنية عالية تمنحك قدرة ممتازة على التحمل والإنجاز',
+        risk: 'التساهل في الاستشفاء والنوم العميق خلال ذروة الانشغال المهني',
+        priority: 'صيانة انتظام النوم والمرونة العضلية لضمان استدامة الطاقة طويلاً',
+      },
+      solid: {
+        strength: 'مستوى صحي مطمئن فوق المتوسط يدعم كفاءتك اليومية بثبات ملحوظ',
+        risk: 'تقطع النشاط البدني أو تذبذب ساعات النوم في الأيام الأكثر ازدحاماً',
+        priority: 'تقريب موعد النوم وتثبيت مشي سريع ثلاث مرات أسبوعياً لحفظ الزخم',
+      },
+      developing: {
+        strength: 'رصيد بدني مقبول يكفي للتدرج الإيجابي متى ما انتظم النوم والترطيب',
+        risk: 'تقلّب الطاقة النهارية بسبب السهر المتكرر أو قلة الحركة المنتظمة',
+        priority: 'تقديم موعد النوم ثلاثين دقيقة واعتماد هدف حركة يومي يسير',
+      },
+      priority: {
+        strength: 'انتباه واعٍ لإشارات الإجهاد الجسدي قبل تفاقمها إلى إنهاك مزمن',
+        risk: 'استنزاف النوم والحيوية البدنية يضرب التركيز والمزاج في سائر المجالات',
+        priority: 'إصلاح الركيزة الصحية فوراً بتثبيت موعد نوم منتظم وزيادة شرب الماء',
+      },
+    },
+  },
+};
+
+function hasProblemOrGapSignal(text: string): boolean {
+  return /(أحتاج|ينقصني|صعب|أتمنى|مشكلة|ضغط|قليل|أحياناً|تشتت|لا\s*أ|ما\s*أ|عجز|تراجع|محدود|أعاني|مرهق|تعب|سهر|ديون|أقساط|قلق)/i.test(
+    text
+  );
+}
+
 /**
  * Extracts strictly separated, concrete, non-boilerplate Strengths and Core Challenges (Problems ONLY)
- * directly from substantive user utterances for a given life domain.
+ * directly from substantive user utterances, score tier (`thriving`, `solid`, `developing`, `priority`),
+ * and relative domain rank across evaluated areas.
  */
 export function extractGroundedStrengthsAndChallenges(
   domainId: string,
   domainTitle: string,
   userTexts: string[],
-  score: number
+  score: number,
+  rankContext?: DomainRankContext
 ): { strengths: string[]; challenges: string[] } {
   const substantive = (userTexts || [])
     .map((t) => String(t || '').trim())
     .filter((t) => !isConfirmationOrMetaUtterance(t));
   const combined = substantive.join(' ');
   const combinedLower = combined.toLowerCase();
+
+  const tier = resolveScoreTier(score);
+  const profile: DomainCopyProfile = DOMAIN_TIER_PROFILES[domainId] || {
+    anchor: domainTitle,
+    tiers: {
+      thriving: {
+        strength: `ثبات واضح ومرتفع في ${domainTitle} يدعم استقرار عجلة توازنك`,
+        risk: `الاعتياد الروتيني عند تزايد الأعباء في ${domainTitle}`,
+        priority: `استثمار تفوقك في ${domainTitle} لدعم الجوانب الأقل تقييماً`,
+      },
+      solid: {
+        strength: `استقرار إيجابي فوق المتوسط في ${domainTitle}`,
+        risk: `تفاوت الانتظام النسبي عند ارتفاع ضغط المهام في ${domainTitle}`,
+        priority: `ترقية العادات الحالية في ${domainTitle} من جيد إلى متقن ومستدام`,
+      },
+      developing: {
+        strength: `وجود قاعدة مبدئية قابلة للبناء في ${domainTitle}`,
+        risk: `تذبذب الالتزام الأسبوعي في ${domainTitle} أمام المشتتات`,
+        priority: `تحويل النية إلى خطوة أسبوعية مضبوطة في ${domainTitle}`,
+      },
+      priority: {
+        strength: `وضوح صريح في تسمية الفجوة الحالية داخل ${domainTitle}`,
+        risk: `استمرار الفجوة الحالية في ${domainTitle} يضغط على متوسط توازنك العام`,
+        priority: `البدء بعادة تأسيسية صغيرة ومنتظمة في ${domainTitle} هذا الأسبوع`,
+      },
+    },
+  };
+  const tierCopy = profile.tiers[tier];
+  const scoreText = Number.isFinite(score) ? score.toFixed(1) : '0.0';
+  const totalEval = rankContext?.totalEvaluated ?? 0;
 
   const strengths: string[] = [];
   const challenges: string[] = [];
@@ -1093,18 +1364,31 @@ export function extractGroundedStrengthsAndChallenges(
     }
   }
 
-  // Extract additional dialogue-specific strengths if none matched above (never use canned boilerplate!)
+  // Tier-, dialogue-, and rank-aware strength when no keyword regex fired
   if (strengths.length === 0) {
-    if (score >= 7.5 && substantive.length > 0) {
-      strengths.push(`استقرار عاداتك الفعلية المذكورة حول «${truncateArabicAtWordBoundary(substantive[0], 60)}»`);
-    } else if (substantive.length > 0) {
-      strengths.push(`قدرتك على تسمية التحدي الفعلي بدقة في قولك «${truncateArabicAtWordBoundary(substantive[0], 60)}»`);
+    if (substantive.length > 0) {
+      const snippet = truncateArabicAtWordBoundary(substantive[0], 56);
+      if (tier === 'thriving') {
+        strengths.push(`ثبات عملي راسخ في ${profile.anchor} (${scoreText}/10)، يظهر في قولك «${snippet}»`);
+      } else if (tier === 'solid') {
+        strengths.push(`رصيد مستقر فوق المتوسط في ${profile.anchor} (${scoreText}/10) يستند إلى «${snippet}»`);
+      } else if (tier === 'developing') {
+        strengths.push(`نقطة ارتكاز قابلة للبناء في ${profile.anchor} كما ذكرت في «${snippet}»`);
+      } else {
+        strengths.push(`تشخيص واقعي لموضع الضغط في ${profile.anchor} عبر إشارتك إلى «${snippet}»`);
+      }
     } else {
-      strengths.push(`حرصك على مراجعة واقعك في ${domainTitle} تمهيداً لتحسينه`);
+      const rankBadge =
+        rankContext?.isTop && totalEval >= 3 && rankContext.rank
+          ? ` (المرتبة ${rankContext.rank} من ${totalEval} في عجلة توازنك)`
+          : '';
+      strengths.push(`${tierCopy.strength}${rankBadge}`);
     }
+  } else if (rankContext?.isTop && totalEval >= 3 && rankContext.rank && strengths.length < 2) {
+    strengths.push(`يمثل أحد أقوى مرتكزات توازنك الحالية (${scoreText}/10؛ المرتبة ${rankContext.rank} من ${totalEval})`);
   }
 
-  // 2. Core Challenges: STRICTLY problem/struggle statements ONLY — NEVER proposed solutions or recommendations!
+  // 2. Core Challenges: STRICTLY problem/risk & action-priority framing — NEVER boilerplate!
   if (/(لا\s*(?:يوجد|توجد)\s*(?:لدي|عندي)\s*أصدقاء|ما\s*عندي\s*أصدقاء|ليس\s*(?:لدي|عندي)\s*أصدقاء|بدون\s*أصدقاء)/i.test(combinedLower)) {
     challenges.push('غياب دائرة أصدقاء مقربة تمنحك دعماً ومشاركة اجتماعية منتظمة');
   }
@@ -1130,15 +1414,29 @@ export function extractGroundedStrengthsAndChallenges(
     challenges.push('تذبذب الحضور القلبي والانتظام الروحي وسط تسارع المشاغل اليومية');
   }
 
-  // Fallback problem description grounded in user words (NEVER insert recommendations into challenges!)
+  // Tier-, dialogue-, and rank-calibrated Risk & Action Priority fallback
   if (challenges.length === 0) {
-    if (substantive.length > 0 && score < 7.5) {
-      challenges.push(`استمرار التحدي المرتبط بما ذكرته حول «${truncateArabicAtWordBoundary(substantive[substantive.length - 1], 70)}»`);
-    } else if (score >= 7.5) {
-      challenges.push(`خطر تراجع الاستقرار الحالي في ${domainTitle} عند ارتفاع ضغوط المراحل المزدحمة`);
+    const lastSubstantive = substantive.length > 0 ? substantive[substantive.length - 1] : '';
+    const quotedGap = lastSubstantive && hasProblemOrGapSignal(lastSubstantive)
+      ? truncateArabicAtWordBoundary(lastSubstantive, 64)
+      : '';
+
+    if (quotedGap && (tier === 'developing' || tier === 'priority')) {
+      challenges.push(`معالجة التحدي المذكور حول «${quotedGap}»؛ الأولوية: ${tierCopy.priority}`);
+    } else if (quotedGap && tier === 'solid') {
+      challenges.push(`تجاوز الفجوة المشار إليها في «${quotedGap}» لرفع ${profile.anchor} من ${scoreText}/10؛ الأولوية: ${tierCopy.priority}`);
+    } else if (rankContext?.isBottleneck && totalEval >= 3 && score < 7.0) {
+      const avgText = Number.isFinite(rankContext.averageScore) ? rankContext.averageScore!.toFixed(1) : scoreText;
+      challenges.push(`${tierCopy.risk} (الأولوية الأبرز مقارنة بمتوسطك ${avgText}/10)؛ الخطوة: ${tierCopy.priority}`);
+    } else if (tier === 'thriving' && rankContext?.isTop && rankContext.bottleneckDomainTitle) {
+      challenges.push(`${tierCopy.risk}؛ الأولوية: تسخير استقرارك هنا لدعم جانب «${rankContext.bottleneckDomainTitle}»`);
+    } else if (tier === 'solid' && rankContext?.rank && totalEval >= 3) {
+      challenges.push(`${tierCopy.risk} (المرتبة ${rankContext.rank}/${totalEval})؛ الأولوية: ${tierCopy.priority}`);
     } else {
-      challenges.push(`انخفاض مستوى الاستقرار الفعلي في ${domainTitle} (${score.toFixed(1)}/10) وحاجته لمعالجة مباشرة`);
+      challenges.push(`${tierCopy.risk}؛ الأولوية: ${tierCopy.priority}`);
     }
+  } else if (rankContext?.isBottleneck && totalEval >= 3 && score < 7.0 && challenges.length < 2) {
+    challenges.push(`يمثل هذا البُعد أقل نقاطك تقييماً (${scoreText}/10)؛ الأولوية: ${tierCopy.priority}`);
   }
 
   return {

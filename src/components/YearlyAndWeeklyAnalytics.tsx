@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Calendar,
   BarChart3,
@@ -11,13 +11,23 @@ import {
 import { ADVISORS_LIST } from '../data/advisorsData';
 import { LIFE_DOMAINS } from '../data/lifeDomains';
 import { isolateNumbersInText } from './FormattedChatMessage';
+import { DataOriginBadge, DataStateBanner } from './DataOriginBadge';
 import { ONE_YEAR_MONTHLY_HISTORY, RECENT_WEEKS_ANALYSIS } from '../data/demoAnalytics';
 import { LifeAreaId, MonthData, WeekData } from '../types/lifeBalance';
 import { localizeDomainText } from '../utils/arabicDomainLabels';
+import {
+  computeCanonicalBalanceSummary,
+  computeWindowTrendSummary,
+  UnifiedAnalyticsDataset,
+} from '../utils/lifeBalanceMetrics';
 
 export interface YearlyAndWeeklyAnalyticsProps {
   monthlyHistory?: MonthData[];
   weeklyReports?: WeekData[];
+  unifiedDataset?: UnifiedAnalyticsDataset;
+  isDemoMode?: boolean;
+  explicitDemoPreview?: boolean;
+  onToggleDemoPreview?: () => void;
 }
 
 interface ComputedMonthItem {
@@ -141,37 +151,96 @@ function computeStabilityLabel(monthlyScores: number[]): string {
 export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> = ({
   monthlyHistory,
   weeklyReports,
+  unifiedDataset,
+  isDemoMode = false,
+  explicitDemoPreview = false,
+  onToggleDemoPreview,
 }) => {
   const [selectedView, setSelectedView] = useState<'yearly' | 'weekly'>('yearly');
   const tabListRef = useRef<HTMLDivElement>(null);
 
-  // Check if falling back to demo data
-  const isDemo = (!monthlyHistory || monthlyHistory.length === 0) && (!weeklyReports || weeklyReports.length === 0);
-
-  const rawMonthlyData = monthlyHistory && monthlyHistory.length > 0 ? monthlyHistory : ONE_YEAR_MONTHLY_HISTORY;
-  const rawWeeklyData = weeklyReports && weeklyReports.length > 0 ? weeklyReports : RECENT_WEEKS_ANALYSIS;
-
-  // Derive month items with calculated metrics
-  const computedMonths: ComputedMonthItem[] = rawMonthlyData.map((m, idx) =>
-    computeMonthMetrics(m, idx === rawMonthlyData.length - 1)
+  // Strictly isolate mock history behind explicit demo mode or explicit user preview toggle
+  const showDemoData = Boolean(
+    unifiedDataset ? unifiedDataset.isDemoData : isDemoMode || explicitDemoPreview
   );
+  const isDemo = showDemoData;
 
-  const [activeMonthIdx, setActiveMonthIdx] = useState<number>(computedMonths.length - 1);
-  const safeActiveIdx = Math.max(0, Math.min(activeMonthIdx, computedMonths.length - 1));
+  const rawMonthlyData =
+    monthlyHistory && monthlyHistory.length > 0
+      ? monthlyHistory
+      : unifiedDataset
+        ? unifiedDataset.monthlySeries
+        : showDemoData
+          ? ONE_YEAR_MONTHLY_HISTORY
+          : [];
+  const rawWeeklyData =
+    weeklyReports && weeklyReports.length > 0
+      ? weeklyReports
+      : unifiedDataset
+        ? unifiedDataset.weeklySeries
+        : showDemoData
+          ? RECENT_WEEKS_ANALYSIS
+          : [];
+
+  // Derive month items with calculated metrics from Single Source of Truth
+  const computedMonths: ComputedMonthItem[] = rawMonthlyData.map((m, idx) => {
+    const computed = computeMonthMetrics(m, idx === rawMonthlyData.length - 1);
+    const canonicalMonth = computeCanonicalBalanceSummary(m.scores);
+    return {
+      ...computed,
+      computedAverageScore:
+        canonicalMonth.evaluatedCount > 0
+          ? canonicalMonth.averageScore
+          : computed.computedAverageScore,
+      topArea: canonicalMonth.strongest?.title || computed.topArea,
+      bottleneckArea: canonicalMonth.bottleneck?.title || computed.bottleneckArea,
+    };
+  });
+
+  const [activeMonthIdx, setActiveMonthIdx] = useState<number>(Math.max(0, computedMonths.length - 1));
+  useEffect(() => {
+    if (computedMonths.length > 0) {
+      setActiveMonthIdx(computedMonths.length - 1);
+    } else {
+      setActiveMonthIdx(0);
+    }
+  }, [computedMonths.length, showDemoData]);
+  const safeActiveIdx = computedMonths.length > 0 ? Math.max(0, Math.min(activeMonthIdx, computedMonths.length - 1)) : 0;
   const activeMonth = computedMonths[safeActiveIdx];
 
-  // Derived Summary Numbers
+  // Derived Summary Numbers via canonical window trend helper (skips unassessed slots cleanly)
+  const monthlyWindowTrend = computeWindowTrendSummary(
+    computedMonths.map((item) => ({
+      key: item.raw.month,
+      label: item.formattedMonthOnly,
+      fullLabel: item.formattedMonthYear,
+      averageScore: item.computedAverageScore > 0 ? item.computedAverageScore : null,
+      isAssessed: item.computedAverageScore > 0,
+      isCurrent: item.isCurrent,
+      topArea: item.topArea,
+      bottleneckArea: item.bottleneckArea,
+    })),
+    computedMonths.length > 0
+  );
   const initialMonth = computedMonths[0];
   const currentMonth = computedMonths[computedMonths.length - 1];
-  const initialScore = initialMonth?.computedAverageScore || 0;
-  const currentScore = currentMonth?.computedAverageScore || 0;
+  const initialScore = monthlyWindowTrend.baselinePoint?.averageScore ?? initialMonth?.computedAverageScore ?? 0;
+  const currentScore = monthlyWindowTrend.latestPoint?.averageScore ?? currentMonth?.computedAverageScore ?? 0;
 
-  const growthVal = initialScore > 0 ? ((currentScore - initialScore) / initialScore) * 100 : 0;
-  const growthFormatted = `${growthVal >= 0 ? '+' : ''}${growthVal.toFixed(1)}%`;
+  const hasMultiPeriodGrowth = monthlyWindowTrend.hasMultiPeriodTrend;
+  const growthVal = monthlyWindowTrend.growthPercent;
+  const growthFormatted = monthlyWindowTrend.growthFormatted;
+  const trendCaption = monthlyWindowTrend.formulaCaption;
 
-  const totalTasks = rawMonthlyData.reduce((sum, m) => sum + (m.completedTasks || 0), 0);
+  const totalTasks =
+    unifiedDataset && !monthlyHistory?.length
+      ? unifiedDataset.totalCompletedTasks
+      : rawMonthlyData.reduce((sum, m) => sum + (m.completedTasks || 0), 0);
 
-  const stabilityLabel = computeStabilityLabel(computedMonths.map((m) => m.computedAverageScore));
+  const stabilityLabel =
+    computedMonths.length < 2
+      ? 'دورة تأسيسية'
+      : computeStabilityLabel(computedMonths.map((m) => m.computedAverageScore));
 
   // Handle accessible keyboard arrow navigation for tablist
   const handleTabKeyDown = (e: React.KeyboardEvent) => {
@@ -208,20 +277,41 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B6E72]/10 dark:bg-cyan-500/10 text-[#0B6E72] dark:text-cyan-300 text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
-              سجل التحليلات التراكمية (سنة كاملة)
+              {isDemo ? 'سجل التحليلات التراكمية (مثال تجريبي)' : 'سجل التحليلات التراكمية الفعلية'}
             </div>
 
-            {isDemo && (
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-500/10 dark:bg-amber-400/15 text-amber-800 dark:text-amber-300 border border-amber-500/20 dark:border-amber-400/30">
-                بيانات تجريبية
-              </span>
+            <DataOriginBadge
+              variant={
+                isDemo
+                  ? 'demo'
+                  : computedMonths.length === 0
+                    ? 'empty'
+                    : !hasMultiPeriodGrowth && totalTasks === 0
+                      ? 'live_new'
+                      : 'live_earned'
+              }
+            />
+            {!isDemoMode && onToggleDemoPreview && (
+              <button
+                type="button"
+                onClick={onToggleDemoPreview}
+                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                  explicitDemoPreview
+                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
+                    : 'bg-slate-50 dark:bg-[#0B161C] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#0B6E72] dark:hover:border-cyan-400'
+                }`}
+              >
+                {explicitDemoPreview ? 'العودة لبياناتي الحقيقية' : 'معاينة مثال تجريبي (12 شهراً)'}
+              </button>
             )}
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-[#0F172A] dark:text-white transition-colors">
-            تحليلات التوازن الأسبوعية والشهرية
+            {isDemo ? 'تحليلات التوازن الأسبوعية والشهرية (تجريبي)' : 'تحليلات التوازن الأسبوعية والشهرية'}
           </h2>
-          <p className="text-xs text-[#475569] dark:text-slate-400 mt-0.5 transition-colors">
-            تتبع نضج أبعاد حياتك وتطور المؤشرات عبر 12 شهراً وآخر الأسابيع التراكمية لحسابك.
+          <p className="text-xs text-[#475569] dark:text-slate-300 mt-1 font-medium leading-relaxed transition-colors">
+            {isDemo
+              ? 'عرض استرشادي لتطور المؤشرات عبر 12 شهراً وآخر الأسابيع في وضع المحاكاة.'
+              : 'مشتقة مباشرة من تقييماتك الفعلية المعتمدة ومهام خطتك دون أي بيانات وهمية.'}
           </p>
         </div>
 
@@ -248,7 +338,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
             }`}
           >
             <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>السجل السنوي (12 شهراً)</span>
+            <span>{isDemo ? 'السجل السنوي (12 شهراً - تجريبي)' : 'سجل دوراتك التراكمي'}</span>
           </button>
           <button
             id="tab-weekly"
@@ -270,7 +360,19 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
         </div>
       </div>
 
-      {/* VIEW 1: 12-MONTH YEARLY TIMELINE */}
+      {(isDemo || computedMonths.length === 0 || (computedMonths.length <= 1 && totalTasks === 0)) && (
+        <DataStateBanner
+          mode={isDemo ? 'demo' : computedMonths.length === 0 ? 'empty' : 'minimal_live'}
+          completedDomainsCount={unifiedDataset?.canonical.evaluatedCount ?? 0}
+          assessedPeriodsCount={computedMonths.length}
+          totalCompletedTasks={totalTasks}
+          isDemoMode={isDemoMode}
+          explicitDemoPreview={explicitDemoPreview}
+          onToggleDemoPreview={onToggleDemoPreview}
+        />
+      )}
+
+      {/* VIEW 1: LONGITUDINAL / CURRENT TIMELINE */}
       {selectedView === 'yearly' && (
         <div
           id="panel-yearly"
@@ -279,40 +381,90 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
           tabIndex={0}
           className="space-y-6 motion-safe:animate-fadeIn focus-visible:outline-none"
         >
-          {/* Quick Metrics Bar for 1 Year Progress */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-              <span className="text-xs text-[#475569] dark:text-slate-400 block mb-1">
-                النتيجة الابتدائية ({initialMonth?.formattedMonthYear || '—'})
-              </span>
-              <span className="text-2xl font-black text-[#475569] dark:text-slate-400 tabular-nums block">
-                <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
-                  {initialScore.toFixed(1)} / 10
-                </span>
-              </span>
+          {computedMonths.length === 0 ? (
+            <div className="p-8 rounded-3xl bg-slate-50 dark:bg-[#0B161C] border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-3">
+              <p className="text-sm font-black text-[#0F172A] dark:text-white">
+                لا توجد بيانات تقييم مسجلة بعد لعرض المخطط الزمني
+              </p>
+              <p className="text-xs text-[#64748B] dark:text-slate-400 max-w-md mx-auto">
+                ستظهر هنا مؤشراتك ومقارناتك التراكمية تلقائياً فور تقييم أول محطة في عجلة حياتك.
+              </p>
+              {!isDemoMode && onToggleDemoPreview && (
+                <button
+                  type="button"
+                  onClick={onToggleDemoPreview}
+                  className="px-4 py-2 rounded-xl bg-white dark:bg-[#112028] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0B6E72] dark:text-cyan-300 hover:border-[#0B6E72] cursor-pointer"
+                >
+                  معاينة مثال تجريبي (12 شهراً)
+                </button>
+              )}
             </div>
-            <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-              <span className="text-xs text-[#475569] dark:text-slate-400 block mb-1">
-                النتيجة الحالية ({currentMonth?.formattedMonthYear || '—'})
+          ) : (
+            <>
+              {/* Quick Metrics Bar */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                  <span className="text-xs font-semibold text-[#475569] dark:text-slate-300 block">
+                    {hasMultiPeriodGrowth ? `نقطة البداية (${initialMonth?.formattedMonthYear || '—'})` : 'الدورة الحالية'}
+                  </span>
+                  <span className="text-2xl font-black text-[#334155] dark:text-slate-200 tabular-nums block">
+                    <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+                      {initialScore.toFixed(1)} / 10
+                    </span>
+                  </span>
+                </div>
+                <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                  <span className="text-xs font-semibold text-[#475569] dark:text-slate-300 block">
+                    النتيجة الحالية ({currentMonth?.formattedMonthYear || '—'})
+                  </span>
+                  <span className="text-2xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums block">
+                    <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
+                      {currentScore.toFixed(1)} / 10
+                    </span>
+                  </span>
+                </div>
+                <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                  <span className="text-xs font-semibold text-[#475569] dark:text-slate-300 block">معدل النمو الزمني</span>
+                  {hasMultiPeriodGrowth && growthVal !== null ? (
+                    <span
+                      className={`text-2xl font-black flex items-center gap-1 tabular-nums ${
+                        growthVal >= 0
+                          ? 'text-[#0B6E72] dark:text-cyan-400'
+                          : 'text-rose-700 dark:text-rose-400'
+                      }`}
+                      dir="ltr"
+                    >
+                      <ArrowUpRight
+                        className={`w-6 h-6 ${
+                          growthVal >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400 rotate-90'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span dir="ltr" className="[unicode-bidi:isolate]">{growthFormatted}</span>
+                    </span>
+                  ) : (
+                    <span className="text-sm font-black text-[#0B6E72] dark:text-cyan-300 block pt-1">
+                      {growthFormatted}
+                    </span>
+                  )}
+                  <span className="text-[11px] text-[#475569] dark:text-slate-300 font-medium block leading-relaxed">
+                    {isolateNumbersInText(trendCaption)}
+                  </span>
+                </div>
+            <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+              <span className="text-xs font-semibold text-[#475569] dark:text-slate-300 block">
+                {isDemo ? 'المهام المنجزة (نموذج تجريبي)' : 'مهام خطتك المنجزة فعلياً'}
               </span>
-              <span className="text-2xl font-black text-emerald-700 dark:text-emerald-400 tabular-nums block">
-                <span dir="ltr" className="inline-block [unicode-bidi:isolate]">
-                  {currentScore.toFixed(1)} / 10
-                </span>
-              </span>
-            </div>
-            <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-              <span className="text-xs text-[#475569] dark:text-slate-400 block mb-1">نسبة النمو السنوي</span>
-              <span className="text-2xl font-black text-[#0B6E72] dark:text-cyan-400 flex items-center gap-1 tabular-nums" dir="ltr">
-                <ArrowUpRight className="w-6 h-6 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                <span dir="ltr" className="[unicode-bidi:isolate]">{growthFormatted}</span>
-              </span>
-            </div>
-            <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800">
-              <span className="text-xs text-[#475569] dark:text-slate-400 block mb-1">المهام المنجزة خلال السنة</span>
-              <span className="text-2xl font-black text-amber-600 dark:text-[#FBBF24]">
+              <span className="text-2xl font-black text-amber-600 dark:text-[#FBBF24] block">
                 <span dir="ltr" className="[unicode-bidi:isolate]">{totalTasks}</span> مهمة
               </span>
+              {!isDemo && totalTasks === 0 && (
+                <span className="text-[11px] text-[#475569] dark:text-slate-300 font-medium block leading-relaxed">
+                  يُحتسب فقط من إنجازك المسجل في خطة 30 يوماً
+                </span>
+              )}
             </div>
           </div>
 
@@ -323,7 +475,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                 <BarChart3 className="w-4 h-4 text-[#0B6E72] dark:text-cyan-400" aria-hidden="true" />
                 مخطط نمو معدل التوازن عبر شهور السنة (اختر شهراً للتفاصيل):
               </span>
-              <span className="text-xs text-[#475569] dark:text-slate-400">
+              <span className="text-xs font-semibold text-[#475569] dark:text-slate-300">
                 معدل الاستقرار السنوي: {stabilityLabel}
               </span>
             </div>
@@ -351,7 +503,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                       className={`text-xs font-bold tabular-nums ${
                         isSelected
                           ? 'text-[#0B6E72] dark:text-cyan-400'
-                          : 'text-[#475569] dark:text-slate-400 group-hover:text-[#0F172A] dark:group-hover:text-white'
+                          : 'text-[#475569] dark:text-slate-300 group-hover:text-[#0F172A] dark:group-hover:text-white'
                       }`}
                     >
                       <span dir="ltr" className="[unicode-bidi:isolate]">{item.computedAverageScore.toFixed(1)}</span>
@@ -370,7 +522,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                       className={`text-xs font-semibold truncate w-full text-center ${
                         isSelected
                           ? 'text-[#0B6E72] dark:text-cyan-400 font-black'
-                          : 'text-[#475569] dark:text-slate-400'
+                          : 'text-[#475569] dark:text-slate-300'
                       }`}
                     >
                       {item.formattedMonthOnly}
@@ -393,7 +545,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                     <h3 className="text-base font-black text-[#0F172A] dark:text-white">
                       {activeMonth.formattedMonthYear} {activeMonth.isCurrent ? '(الشهر الحالي)' : ''}
                     </h3>
-                    <p className="text-xs text-[#475569] dark:text-slate-400">{activeMonth.raw.highlight}</p>
+                    <p className="text-xs text-[#475569] dark:text-slate-300 font-medium leading-relaxed mt-0.5">{activeMonth.raw.highlight}</p>
                   </div>
                 </div>
 
@@ -447,6 +599,8 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
               </div>
             </div>
           )}
+            </>
+          )}
         </div>
       )}
 
@@ -459,7 +613,16 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
           tabIndex={0}
           className="space-y-4 motion-safe:animate-fadeIn focus-visible:outline-none"
         >
-          {rawWeeklyData.map((wk, idx) => {
+          {rawWeeklyData.length === 0 ? (
+            <div className="p-8 rounded-3xl bg-slate-50 dark:bg-[#0B161C] border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+              <p className="text-sm font-black text-[#0F172A] dark:text-white">
+                لا توجد تقارير أسبوعية مسجلة بعد
+              </p>
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
+                أكمل تقييم محطاتك أو فعّل خطة الـ 30 يوماً لمتابعة تقاريرك الأسبوعية الحقيقية هنا.
+              </p>
+            </div>
+          ) : rawWeeklyData.map((wk, idx) => {
             const isCurrentWeek = idx === rawWeeklyData.length - 1;
             const formattedRange = formatWeekRange(wk.startDate, wk.dateRange);
 
@@ -474,9 +637,15 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                       <span dir="ltr" className="[unicode-bidi:isolate]">{wk.weekNumber}</span>
                     </div>
                     <div>
-                      <h4 className="text-sm font-black text-[#0F172A] dark:text-white">
-                        الأسبوع <span dir="ltr" className="[unicode-bidi:isolate]">{wk.weekNumber}</span>{' '}
-                        ({isolateNumbersInText(formattedRange)}) {isCurrentWeek ? '(الأسبوع الحالي)' : ''}
+                      <h4 className="text-sm font-black text-[#0F172A] dark:text-white flex items-center gap-2 flex-wrap">
+                        <span>
+                          الأسبوع <span dir="ltr" className="[unicode-bidi:isolate]">{wk.weekNumber}</span>{' '}
+                          ({isolateNumbersInText(formattedRange)}) {isCurrentWeek ? '(الأسبوع الحالي)' : ''}
+                        </span>
+                        <DataOriginBadge
+                          variant={isDemo ? 'demo' : wk.hasEarnedAdherence ? 'live_earned' : 'live_new'}
+                          label={isDemo ? 'نموذج تجريبي' : wk.hasEarnedAdherence ? 'إنجاز فعلي' : 'تقييم حالي بدون مهام مسجلة'}
+                        />
                       </h4>
                       <blockquote className="text-xs text-[#475569] dark:text-slate-300 italic mt-1 leading-relaxed">
                         «{isolateNumbersInText(wk.reflection)}»
@@ -486,16 +655,24 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
 
                   <div className="flex items-center gap-3">
                     <div className="text-start">
-                      <span className="text-xs text-[#475569] dark:text-slate-400 block">معدل التوازن</span>
+                      <span className="text-xs font-semibold text-[#475569] dark:text-slate-300 block">معدل التوازن</span>
                       <span className="text-base font-black text-[#0B6E72] dark:text-cyan-400 tabular-nums inline-block [unicode-bidi:isolate]" dir="ltr">
                         {wk.balanceScore.toFixed(1)} / 10
                       </span>
                     </div>
                     <div className="text-start ps-3 border-s border-slate-200/80 dark:border-slate-800">
-                      <span className="text-xs text-[#475569] dark:text-slate-400 block">انضباط العادات</span>
-                      <span className="text-base font-black text-emerald-700 dark:text-emerald-400 tabular-nums inline-block [unicode-bidi:isolate]" dir="ltr">
-                        {wk.weeklyHabitCompletion}%
+                      <span className="text-xs font-semibold text-[#475569] dark:text-slate-300 block">
+                        {isDemo ? 'انضباط العادات (نموذج)' : 'انضباط العادات المكتسب'}
                       </span>
+                      {isDemo || wk.hasEarnedAdherence ? (
+                        <span className="text-base font-black text-emerald-700 dark:text-emerald-400 tabular-nums inline-block [unicode-bidi:isolate]" dir="ltr">
+                          {wk.weeklyHabitCompletion}%
+                        </span>
+                      ) : (
+                        <span className="text-xs font-bold text-[#475569] dark:text-slate-300 block pt-0.5">
+                          لم تُسجَّل مهام بعد
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>

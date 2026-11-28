@@ -1,7 +1,11 @@
 import { Router, Request, Response } from 'express';
 import { ai, Type } from '../config/ai';
 import { GEMINI_API_KEY, GEMINI_MODEL } from '../config/env';
-import { getDomainArabicName, localizeDomainText } from '../../src/utils/arabicDomainLabels';
+import {
+  getDomainArabicName,
+  localizeDomainText,
+  reconcileDirectorReportWithScores,
+} from '../../src/utils/arabicDomainLabels';
 
 export const eisenhowerSuggestionsRouter = Router();
 
@@ -23,6 +27,10 @@ const eisenhowerCache = new Map<string, { data: any; timestamp: number }>();
 eisenhowerSuggestionsRouter.post('/eisenhower-suggestions', async (req: Request, res: Response) => {
   try {
     const { directorReport, scores, userProfile, currentGoals } = req.body;
+    const effectiveDirectorReport =
+      directorReport && scores
+        ? reconcileDirectorReportWithScores(directorReport, scores)
+        : directorReport;
 
     const cacheKey = JSON.stringify({
       name: userProfile?.name,
@@ -40,22 +48,22 @@ eisenhowerSuggestionsRouter.post('/eisenhower-suggestions', async (req: Request,
     // Local fallback generator function
     const getLocalSuggestions = () => {
       const items: any[] = [];
-      if (directorReport?.criticalBottleneck) {
+      if (effectiveDirectorReport?.criticalBottleneck) {
         items.push({
           id: `sug_bot_${Date.now()}_1`,
-          title: directorReport.criticalBottleneck.recommendation || `معالجة ${directorReport.criticalBottleneck.title} كأولوية قصوى`,
+          title: effectiveDirectorReport.criticalBottleneck.recommendation || `معالجة ${effectiveDirectorReport.criticalBottleneck.title} كأولوية قصوى`,
           quadrant: 'q2_important_not_urgent',
           quadrant_label: 'المربع 2 (جدول له - وقود التوازن)',
-          domain: directorReport.criticalBottleneck.domain || 'الجانب الصحي',
-          rationale: `رصد م. معتز التكاملي (وكيل 9) أن ${directorReport.criticalBottleneck.title} هو عنق الزجاجة الحياتي الأبرز؛ حله يرفع كفاءة بقية المنظومة.`,
+          domain: effectiveDirectorReport.criticalBottleneck.domain || 'الجانب الصحي',
+          rationale: `رصد م. معتز التكاملي (وكيل 9) أن ${effectiveDirectorReport.criticalBottleneck.title} هو عنق الزجاجة الحياتي الأبرز؛ حله يرفع كفاءة بقية المنظومة.`,
           sourceAgent: 'agent_9_aggregator',
           sourceAgentName: 'م. معتز التكاملي (وكيل 9)',
           sourceTypeLabel: 'علاج عنق الزجاجة الحياتي',
         });
       }
 
-      if (directorReport?.keystoneHabits && directorReport.keystoneHabits.length > 0) {
-        directorReport.keystoneHabits.slice(0, 2).forEach((h: any, i: number) => {
+      if (effectiveDirectorReport?.keystoneHabits && effectiveDirectorReport.keystoneHabits.length > 0) {
+        effectiveDirectorReport.keystoneHabits.slice(0, 2).forEach((h: any, i: number) => {
           items.push({
             id: `sug_key_${Date.now()}_${i + 2}`,
             title: h.name,
@@ -150,9 +158,9 @@ ${eisenhowerUserContext}
 - الاسم: ${userProfile?.name || 'سعود'}
 - حالة العمل: ${eisenhowerWorkStatus}
 - تقرير المنسق العام (وكيل 9 م. معتز):
-  * عنق الزجاجة: ${JSON.stringify(directorReport?.criticalBottleneck || 'غير محدد')}
-  * العادات المحورية: ${JSON.stringify(directorReport?.keystoneHabits || [])}
-  * خارطة 30 يوماً: ${JSON.stringify(directorReport?.thirtyDayRoadmap?.[0] || 'غير محدد')}
+  * عنق الزجاجة: ${JSON.stringify(effectiveDirectorReport?.criticalBottleneck || 'غير محدد')}
+  * العادات المحورية: ${JSON.stringify(effectiveDirectorReport?.keystoneHabits || [])}
+  * خارطة 30 يوماً: ${JSON.stringify(effectiveDirectorReport?.thirtyDayRoadmap?.[0] || 'غير محدد')}
 - الدرجات الحالية: ${JSON.stringify(localizedScoresPrompt)}
 - الأهداف الحالية المسجلة مسبقاً (تجنب تكرارها): ${JSON.stringify(currentGoals?.map((g: any) => g.title) || [])}
 
