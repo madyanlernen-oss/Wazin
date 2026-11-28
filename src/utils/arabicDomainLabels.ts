@@ -1,4 +1,9 @@
 import { sanitizeArabicGrammarAndMorphology } from './dialogueDeduplication';
+import {
+  computeCanonicalBalanceSummary,
+  computeCanonicalScoreSignature,
+} from './lifeBalanceMetrics';
+import type { LifeAreaId } from '../types/lifeBalance';
 
 export const DOMAIN_ARABIC_NAMES: Record<string, string> = {
   spiritual: 'الجانب الروحي والسكينة',
@@ -246,7 +251,7 @@ const SHORT_TO_CANONICAL_ID: Array<[RegExp, string]> = [
   [/الصحي|البدني|health/i, 'health'],
 ];
 
-function inferDomainIdFromLabel(label?: string): string | null {
+export function inferDomainIdFromLabel(label?: string): string | null {
   if (!label || typeof label !== 'string') return null;
   for (const [regex, id] of SHORT_TO_CANONICAL_ID) {
     if (regex.test(label)) return id;
@@ -286,39 +291,89 @@ function toneDownExaggeratedStrength(text: string): string {
  */
 export function reconcileDirectorReportWithScores<T extends Record<string, any>>(
   report: T,
-  scores?: Record<string, number> | null
+  scores?: Record<string, number> | null,
+  completedAdvisors?: LifeAreaId[] | null
 ): T {
   const cleaned = sanitizeDirectorReportArabic(report);
   if (!cleaned || typeof cleaned !== 'object' || !scores || typeof scores !== 'object') {
     return cleaned;
   }
 
-  const evaluatedEntries = Object.entries(scores)
-    .map(([id, val]) => [id, Number(val)] as [string, number])
-    .filter(([id, val]) => Boolean(DOMAIN_ARABIC_NAMES[id]) && Number.isFinite(val) && val > 0);
-
-  if (evaluatedEntries.length === 0) {
+  const canonical = computeCanonicalBalanceSummary(scores, completedAdvisors);
+  if (canonical.evaluatedCount === 0 || !canonical.bottleneck || !canonical.strongest) {
     return cleaned;
   }
 
-  const sortedAsc = [...evaluatedEntries].sort((a, b) => a[1] - b[1]);
-  const [worstId, worstScore] = sortedAsc[0];
-  const [bestId, bestScore] = sortedAsc[sortedAsc.length - 1];
-  const bestLabel = DOMAIN_ARABIC_NAMES[bestId];
-  const worstLabel = DOMAIN_ARABIC_NAMES[worstId];
-  const avg = Number(
-    (evaluatedEntries.reduce((acc, [, v]) => acc + v, 0) / evaluatedEntries.length).toFixed(1)
-  );
+  const worstId = canonical.bottleneck.id;
+  const worstScore = canonical.bottleneck.score;
+  const worstLabel = DOMAIN_ARABIC_NAMES[worstId] || canonical.bottleneck.title;
+  const bestId = canonical.strongest.id;
+  const bestScore = canonical.strongest.score;
+  const bestLabel = DOMAIN_ARABIC_NAMES[bestId] || canonical.strongest.title;
+  const avg = canonical.averageScore;
+  const avgStr = canonical.averageScoreFormatted;
 
   const next: Record<string, any> = { ...cleaned };
+  const liveScoreSignature = computeCanonicalScoreSignature(scores, completedAdvisors);
+
+  // Detect if cached/LLM report was synthesized against different dimension scores
+  const hasBreakdownScoreDrift =
+    Array.isArray(next.domainBreakdown) &&
+    next.domainBreakdown.some((d: any) => {
+      const domId = inferDomainIdFromLabel(d?.domainTitle);
+      if (!domId) return false;
+      const liveVal = Number(scores[domId] || 0);
+      const reportVal = Number(d?.score || 0);
+      return liveVal > 0 && reportVal > 0 && Math.abs(liveVal - reportVal) >= 0.05;
+    });
+  const hasOverallDrift =
+    typeof next.overallBalanceScore === 'number' &&
+    next.overallBalanceScore > 0 &&
+    Math.abs(next.overallBalanceScore - avg) >= 0.05;
+  const hasSignatureDrift =
+    typeof next.scoreSignature === 'string' &&
+    next.scoreSignature.length > 0 &&
+    next.scoreSignature !== liveScoreSignature;
+
+  const primarySynergyInvolved = Array.isArray(next.strongestSynergy?.domainsInvolved)
+    ? next.strongestSynergy.domainsInvolved
+    : [];
+  const primarySynergyId =
+    inferDomainIdFromLabel(primarySynergyInvolved[0]) ||
+    inferDomainIdFromLabel(next.strongestSynergy?.title);
+  const reportBottleneckId =
+    inferDomainIdFromLabel(next.criticalBottleneck?.domain) ||
+    inferDomainIdFromLabel(next.criticalBottleneck?.title);
+
+  const strongestShifted = Boolean(next.strongestSynergy && primarySynergyId !== bestId);
+  const bottleneckShifted = Boolean(next.criticalBottleneck && reportBottleneckId !== worstId);
+  const reportHasDrift =
+    hasSignatureDrift || hasOverallDrift || hasBreakdownScoreDrift || strongestShifted || bottleneckShifted;
+
+  // Always unify coordinator phase label across Hero, Diagnosis, PDF & Dashboard
+  next.balanceIndexLabel = canonical.coordinatorStageLabel;
+
+  // Reconcile overallDiagnosis so balance average, phase, strongest & bottleneck stay 100% synced
+  if (canonical.evaluatedCount === 1) {
+    next.overallDiagnosis = `تم تقييم ${bestLabel} بدرجة (${bestScore.toFixed(1)}/10) ضمن «${canonical.coordinatorStageLabel}»؛ أكمل تقييم بقية الجوانب الثمانية لتحديد أقوى مرتكزاتك وعنق الزجاجة بدقة.`;
+  } else if (reportHasDrift || !next.overallDiagnosis || !String(next.overallDiagnosis).trim()) {
+    next.overallDiagnosis = `بناءً على قراءة عجلة حياتك الحالية بمعدل عام (${avgStr}/10) ضمن «${canonical.coordinatorStageLabel}»، يبرز ${bestLabel} (${bestScore.toFixed(1)}/10) كأقوى نقطة ارتكاز لديك، بينما يشكّل ${worstLabel} (${worstScore.toFixed(1)}/10) عنق الزجاجة الأهم حالياً.`;
+  } else if (typeof next.overallDiagnosis === 'string' && next.overallDiagnosis.trim()) {
+    next.overallDiagnosis = next.overallDiagnosis
+      .replace(
+        /((?:بمعدل|معدل(?:\s*عام|\s*توازن\s*عام|\s*التوازن(?:\s*العام)?)?|المعدل\s*العام|مؤشر\s*التوازن(?:\s*العام)?)\s*(?:هو|[:(\s]*)?)(?:[0-9]|10)(?:\.\d+)?(?=\s*(?:\/|\s*من\s*)\s*10)/gi,
+        `$1${avgStr}`
+      )
+      .replace(
+        /مرحلة\s+(?:التناغم\s+والنمو\s+المستدام|البناء\s+المتوازن\s+وتوسيع\s+نقطة\s+الارتكاز|إعادة\s+التأسيس\s+ومعالجة\s+عنق\s+الزجاجة|التأسيس\s+الأولي)/g,
+        canonical.coordinatorStageLabel
+      );
+  }
 
   // Never exaggerate moderate top scores (< 7.8, e.g. 6.5) as exceptional/absolute strength
   if (bestScore < 7.8) {
     if (typeof next.overallDiagnosis === 'string') {
       next.overallDiagnosis = toneDownExaggeratedStrength(next.overallDiagnosis);
-    }
-    if (typeof next.balanceIndexLabel === 'string') {
-      next.balanceIndexLabel = toneDownExaggeratedStrength(next.balanceIndexLabel);
     }
     if (next.strongestSynergy && typeof next.strongestSynergy === 'object') {
       next.strongestSynergy = {
@@ -329,17 +384,9 @@ export function reconcileDirectorReportWithScores<T extends Record<string, any>>
     }
   }
 
-  // Verify strongestSynergy aligns with actual top score if its involved domain is significantly weaker
+  // Verify strongestSynergy strictly matches canonical strongest dimension & current score
   if (next.strongestSynergy && typeof next.strongestSynergy === 'object') {
-    const involved = Array.isArray(next.strongestSynergy.domainsInvolved)
-      ? next.strongestSynergy.domainsInvolved
-      : [];
-    const primarySynergyId =
-      inferDomainIdFromLabel(involved[0]) ||
-      inferDomainIdFromLabel(next.strongestSynergy.title);
-    const primarySynergyScore = primarySynergyId ? Number(scores[primarySynergyId] || 0) : 0;
-
-    if (!primarySynergyId || (primarySynergyScore > 0 && bestScore - primarySynergyScore > 0.05)) {
+    if (!primarySynergyId || primarySynergyId !== bestId || hasSignatureDrift || hasBreakdownScoreDrift) {
       next.strongestSynergy = {
         title:
           bestScore >= 7.8
@@ -347,39 +394,43 @@ export function reconcileDirectorReportWithScores<T extends Record<string, any>>
             : `استقرار ${bestLabel} كنقطة انطلاق`,
         description:
           bestScore >= 7.8
-            ? `تقدّمك في ${bestLabel} بدرجة ${bestScore.toFixed(1)}/10 يمنحك قاعدة إيجابية لدعم بقية الجوانب.`
-            : `يمثل ${bestLabel} أعلى درجاتك الحالية في عجلة الحياة بدرجة ${bestScore.toFixed(1)}/10، ويمكن البناء على هذا الاستقرار النسبي لرفع باقي المجالات.`,
-        domainsInvolved: [bestLabel, 'التوازن الشخصي'],
+            ? `تقدّمك في ${bestLabel} بدرجة (${bestScore.toFixed(1)}/10) يمنحك قاعدة إيجابية لدعم بقية الجوانب.`
+            : `يمثل ${bestLabel} أعلى درجاتك الحالية في عجلة الحياة بدرجة (${bestScore.toFixed(1)}/10)، ويمكن البناء على هذا الاستقرار النسبي لرفع باقي المجالات.`,
+        domainsInvolved:
+          canonical.evaluatedCount >= 2 && worstId !== bestId
+            ? [bestLabel, worstLabel]
+            : [bestLabel],
       };
     }
   }
 
-  // Verify criticalBottleneck aligns with actual lowest score in Life Wheel
+  // Verify criticalBottleneck strictly matches canonical bottleneck dimension & current scores
   if (next.criticalBottleneck && typeof next.criticalBottleneck === 'object') {
-    const reportBottleneckId =
-      inferDomainIdFromLabel(next.criticalBottleneck.domain) ||
-      inferDomainIdFromLabel(next.criticalBottleneck.title);
-    const reportBottleneckScore = reportBottleneckId ? Number(scores[reportBottleneckId] || 0) : 0;
-
-    if (
-      !reportBottleneckId ||
-      reportBottleneckScore <= 0 ||
-      reportBottleneckScore - worstScore > 0.05
-    ) {
+    if (!reportBottleneckId || reportBottleneckId !== worstId) {
       next.criticalBottleneck = {
         ...next.criticalBottleneck,
         title: `فجوة ${worstLabel} والأولوية العلاجية`,
-        impact: `سجّل ${worstLabel} أدنى درجة في عجلة حياتك الحالية (${worstScore.toFixed(1)}/10)، مما يجعله عنق الزجاجة الأبرز مقارنةً بمتوسطك العام (${avg.toFixed(1)}/10).`,
-        recommendation:
-          next.criticalBottleneck.recommendation && reportBottleneckId === worstId
-            ? next.criticalBottleneck.recommendation
-            : `خصّص خطوة عملية واقعية ومحددة ${prefixLamArabic(worstLabel)} وأدرجها في المربع 2 بمصفوفة أيزنهاور.`,
+        impact: `سجّل ${worstLabel} أدنى درجة في عجلة حياتك الحالية (${worstScore.toFixed(1)}/10)، مما يجعله عنق الزجاجة الأبرز مقارنةً بمتوسطك العام (${avgStr}/10).`,
+        recommendation: `خصّص خطوة عملية واقعية ومحددة ${prefixLamArabic(worstLabel)} وأدرجها في المربع 2 بمصفوفة أيزنهاور.`,
         domain: worstLabel,
       };
     } else {
+      const updatedImpact =
+        typeof next.criticalBottleneck.impact === 'string' && !hasSignatureDrift && !hasBreakdownScoreDrift
+          ? next.criticalBottleneck.impact
+              .replace(
+                /((?:متوسطك\s*العام|المعدل\s*العام)[^.\n]*?)(?:[0-9]|10)(?:\.\d+)?(?=\s*(?:\/|\s*من\s*)\s*10)/gi,
+                `$1${avgStr}`
+              )
+              .replace(
+                /(أدنى\s+درجة[^.\n]*?\()(?:[0-9]|10)(?:\.\d+)?(?=\s*\/\s*10\))/gi,
+                `$1${worstScore.toFixed(1)}`
+              )
+          : `سجّل ${worstLabel} أدنى درجة في عجلة حياتك الحالية (${worstScore.toFixed(1)}/10)، مما يجعله عنق الزجاجة الأبرز مقارنةً بمتوسطك العام (${avgStr}/10).`;
       next.criticalBottleneck = {
         ...next.criticalBottleneck,
         domain: getDomainArabicName(next.criticalBottleneck.domain || worstLabel),
+        impact: updatedImpact,
       };
     }
   }
@@ -388,14 +439,16 @@ export function reconcileDirectorReportWithScores<T extends Record<string, any>>
   if (Array.isArray(next.domainBreakdown)) {
     next.domainBreakdown = next.domainBreakdown.map((d: any) => {
       const domId = inferDomainIdFromLabel(d?.domainTitle);
-      const canonical = domId && Number(scores[domId] || 0) > 0 ? Number(scores[domId]) : Number(d?.score || 0);
+      const canonicalScore =
+        domId && Number(scores[domId] || 0) > 0 ? Number(scores[domId]) : Number(d?.score || 0);
       return {
         ...d,
-        score: Number(canonical.toFixed(1)),
+        score: Number(canonicalScore.toFixed(1)),
       };
     });
   }
   next.overallBalanceScore = avg;
+  next.scoreSignature = liveScoreSignature;
 
   return sanitizeDirectorReportArabic(next) as T;
 }

@@ -7,7 +7,44 @@ import {
 
 const PLAN_STORAGE_KEY = 'wazan_30day_plan_v1';
 const CUSTOM_FOCUS_STORAGE_KEY = 'wazan_30day_custom_focus_v1';
+const PLAN_REFLECTION_STORAGE_KEY = 'wazan_30day_reflection_v1';
 export const MAX_DAILY_GOALS = 4;
+
+export interface PlanReflectionNotes {
+  biggestWin: string;
+  keyLesson: string;
+  nextCycleFocus: string;
+  updatedAt?: number;
+}
+
+export function getStoredPlanReflectionNotes(): PlanReflectionNotes {
+  try {
+    const raw = localStorage.getItem(PLAN_REFLECTION_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        biggestWin: typeof parsed?.biggestWin === 'string' ? parsed.biggestWin : '',
+        keyLesson: typeof parsed?.keyLesson === 'string' ? parsed.keyLesson : '',
+        nextCycleFocus: typeof parsed?.nextCycleFocus === 'string' ? parsed.nextCycleFocus : '',
+        updatedAt: typeof parsed?.updatedAt === 'number' ? parsed.updatedAt : undefined,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { biggestWin: '', keyLesson: '', nextCycleFocus: '' };
+}
+
+export function savePlanReflectionNotesToStorage(notes: PlanReflectionNotes): void {
+  try {
+    localStorage.setItem(
+      PLAN_REFLECTION_STORAGE_KEY,
+      JSON.stringify({ ...notes, updatedAt: Date.now() })
+    );
+  } catch {
+    // ignore
+  }
+}
 
 /**
  * Resolves the canonical 3-state status ('pending' | 'completed' | 'missed') of a daily goal item,
@@ -236,8 +273,8 @@ export const WEEK_INFO: Record<number, { title: string; subtitle: string }> = {
     subtitle: 'الأسبوع الرابع: اختبار الاستدامة وحماية وقت الممارسة من الطوارئ.',
   },
   5: {
-    title: 'الختام والتكامل',
-    subtitle: 'مراجعة ختامية واحتفال بالنقلة وتثبيت العادات في أسلوب حياتك المستمر.',
+    title: 'محطة المراجعة والتأمل الختامي',
+    subtitle: 'يوما 29 و30: تقييم التحوّل في عنق الزجاجة، استخلاص الدروس، وإطلاق الدورة التالية.',
   },
 };
 
@@ -527,15 +564,86 @@ export function getPrioritizedScoredDomains(
   });
 }
 
+function buildMilestoneTasksForClosingDays(
+  dayNum: 29 | 30,
+  focusDomains: LifeAreaId[],
+  scores?: Record<string, number | null | undefined>
+): [string, string, string] {
+  const primaryId = focusDomains[0] || 'health';
+  const primaryTitle = getDomainArabicName(primaryId);
+  const rawScore = Number(scores?.[primaryId]);
+  const primaryScoreHint =
+    Number.isFinite(rawScore) && rawScore > 0 ? ` (${rawScore.toFixed(1)}/10 عند البدء)` : '';
+  const allFocusNames = focusDomains.map((id) => getDomainArabicName(id)).join(' و');
+
+  if (dayNum === 29) {
+    return [
+      `مراجعة عنق الزجاجة في ${primaryTitle}${primaryScoreHint}: قيّم ما تحسّن فعلياً مقارنة باليوم الأول.`,
+      `تشخيص العقبات والدروس: دوّن أبرز عائق تكرّر معك في ${allFocusNames} والحل العملي لتجاوزه.`,
+      `تثبيت العادة المحورية: اختر ممارسة واحدة عالية الأثر لتبقى ثابتة في جدولك اليومي القادم.`,
+    ];
+  }
+
+  return [
+    `التأمل الختامي الشامل: اكتب 3 مكاسب ملموسة تحققت في توازنك خلال الـ 30 يوماً.`,
+    `تحديث تقييم العجلة: أعد تقييم الجوانب الثمانية في لوحة التحكم لرصد التحسّن بالأرقام.`,
+    `انطلاقة الدورة الجديدة: حدّد أولوياتك الثلاث القادمة واحتفل بالتزامك حتى اليوم 30.`,
+  ];
+}
+
+function formatProgressiveMicroAction(
+  baseAction: string,
+  domainId: LifeAreaId,
+  weekNumber: number,
+  occurrenceInWeek: number,
+  focusIndex: number,
+  domainScore?: number
+): string {
+  const cleanBase = localizeDomainText(baseAction).trim();
+  const domainTitle = getDomainArabicName(domainId);
+  const isCriticalBottleneck =
+    focusIndex === 0 || (typeof domainScore === 'number' && domainScore > 0 && domainScore <= 4.5);
+
+  if (weekNumber === 1) {
+    if (occurrenceInWeek === 0 && isCriticalBottleneck) {
+      return `خطوة البدء لأولويتك الأهم (${domainTitle}): ${cleanBase}`;
+    }
+    if (occurrenceInWeek === 1) {
+      return `توسيع خطوة ${domainTitle}: ${cleanBase}`;
+    }
+    if (occurrenceInWeek >= 2) {
+      return `تثبيت إيقاع الأسبوع الأول (${domainTitle}): ${cleanBase}`;
+    }
+  }
+
+  if (weekNumber === 2) {
+    if (occurrenceInWeek === 0) {
+      return isCriticalBottleneck
+        ? `ترقية روتين عنق الزجاجة (${domainTitle}): ${cleanBase}`
+        : `بناء اتساق الأسبوع الثاني (${domainTitle}): ${cleanBase}`;
+    }
+    if (occurrenceInWeek === 1) {
+      return `تعميق الممارسة (${domainTitle}): ${cleanBase}`;
+    }
+    if (occurrenceInWeek >= 2) {
+      return `اختبار ثبات الأسبوع الثاني (${domainTitle}): ${cleanBase}`;
+    }
+  }
+
+  return cleanBase;
+}
+
 function buildDaysForFocusDomains(
   focusDomains: LifeAreaId[],
-  existingDays?: DayPlanTask[]
+  existingDays?: DayPlanTask[],
+  scores?: Record<string, number | null | undefined>
 ): DayPlanTask[] {
   const activeDomains: LifeAreaId[] =
     Array.isArray(focusDomains) && focusDomains.length > 0
       ? focusDomains
       : ['health', 'financial', 'spiritual'];
   const days: DayPlanTask[] = [];
+  const occurrenceCounter: Record<string, number> = {};
 
   for (let dayNum = 1; dayNum <= 30; dayNum++) {
     let weekNumber = 1;
@@ -548,9 +656,95 @@ function buildDaysForFocusDomains(
     const weekTitle = WEEK_INFO[weekNumber]?.title || 'خطوة جديدة';
     const domainIdx = (dayNum - 1) % activeDomains.length;
     const domainId = activeDomains[domainIdx];
+    const occKey = `${weekNumber}:${domainId}`;
+    const occurrenceInWeek = occurrenceCounter[occKey] || 0;
+    occurrenceCounter[occKey] = occurrenceInWeek + 1;
+
     const meta = DOMAIN_META[domainId];
-    const canonicalTitle = meta?.title || getDomainArabicName(domainId);
+    const canonicalTitle =
+      dayNum === 29 || dayNum === 30
+        ? meta?.title || getDomainArabicName(domainId)
+        : meta?.title || getDomainArabicName(domainId);
     const domainIcon = meta?.icon || '🎯';
+
+    const rawScore = Number(scores?.[domainId]);
+    const validScore = Number.isFinite(rawScore) && rawScore > 0 ? rawScore : undefined;
+
+    const prevDay = existingDays?.find((d) => d.dayNumber === dayNum);
+    const sameDomain = prevDay && prevDay.domainId === domainId;
+    const hasCustomSavedTask = Boolean(
+      sameDomain && (prevDay.isCustomSelected || prevDay.customTask?.trim())
+    );
+    const isPrevDayUntouched = Boolean(
+      sameDomain && !prevDay.isCompleted && !hasCustomSavedTask
+    );
+
+    if (dayNum === 29 || dayNum === 30) {
+      const milestoneSteps = buildMilestoneTasksForClosingDays(dayNum, activeDomains, scores);
+      const legacyOrListCustomTasks = sameDomain
+        ? (Array.isArray(prevDay.customTasks)
+            ? prevDay.customTasks
+            : prevDay.customTask?.trim()
+              ? [prevDay.customTask.trim()]
+              : [])
+        : [];
+      const hasUpgradedMilestone = Boolean(
+        sameDomain &&
+          Array.isArray(prevDay.dailyGoals) &&
+          prevDay.dailyGoals.length >= 3 &&
+          (!isPrevDayUntouched || prevDay.dailyGoals[0]?.text === milestoneSteps[0])
+      );
+
+      const preservedMilestoneGoals =
+        hasUpgradedMilestone && prevDay?.dailyGoals
+          ? prevDay.dailyGoals.slice(0, MAX_DAILY_GOALS).map((g, idx) => {
+              const gStatus = resolveDailyGoalStatus(g);
+              return {
+                ...g,
+                id: g.id || `goal_${dayNum}_${idx + 1}`,
+                text: localizeDomainText(g.text),
+                status: gStatus,
+                isCompleted: gStatus === 'completed',
+                completedAt: gStatus === 'completed' ? g.completedAt : undefined,
+              };
+            })
+          : undefined;
+
+      const defaultMilestoneGoals: DailyGoalItem[] = milestoneSteps.map((stepText, idx) => ({
+        id: `goal_${dayNum}_${idx + 1}`,
+        text: stepText,
+        status: prevDay?.isCompleted && sameDomain ? 'completed' : 'pending',
+        isCompleted: Boolean(prevDay?.isCompleted && sameDomain),
+        isCustom: false,
+        completedAt: prevDay?.isCompleted && sameDomain ? prevDay.completedAt : undefined,
+      }));
+
+      const dailyGoals =
+        preservedMilestoneGoals ||
+        (prevDay?.isCompleted && sameDomain && Array.isArray(prevDay.dailyGoals) && prevDay.dailyGoals.length > 0
+          ? prevDay.dailyGoals.slice(0, MAX_DAILY_GOALS)
+          : defaultMilestoneGoals);
+      const syncedCompleted = dailyGoals.every((g) => resolveDailyGoalStatus(g) === 'completed');
+
+      days.push({
+        dayNumber: dayNum,
+        domainId,
+        domainTitle: canonicalTitle,
+        domainIcon,
+        weekNumber,
+        weekTitle,
+        defaultSuggestions: milestoneSteps,
+        selectedTask: dailyGoals[0]?.text || milestoneSteps[0],
+        customTask: sameDomain ? (prevDay.customTask || '') : '',
+        customTasks: legacyOrListCustomTasks,
+        isCustomSelected: Boolean(sameDomain && prevDay.isCustomSelected),
+        dailyGoals,
+        isCompleted: syncedCompleted,
+        completedAt: syncedCompleted ? prevDay?.completedAt : undefined,
+        estimatedMinutes: 15,
+      });
+      continue;
+    }
 
     const suggestionsPool = DOMAIN_WEEKLY_SUGGESTIONS[domainId]?.[weekNumber] || [
       'خطوة يومية بسيطة تركز على هذا الجانب.',
@@ -558,8 +752,33 @@ function buildDaysForFocusDomains(
       'تدوين ملاحظة سريعة حول ما يمكن تحسينه اليوم.',
     ];
 
-    const prevDay = existingDays?.find((d) => d.dayNumber === dayNum);
-    const sameDomain = prevDay && prevDay.domainId === domainId;
+    const rotatedIdx = occurrenceInWeek % suggestionsPool.length;
+    const rotatedSuggestions: [string, string, string] = [
+      suggestionsPool[rotatedIdx],
+      suggestionsPool[(rotatedIdx + 1) % suggestionsPool.length],
+      suggestionsPool[(rotatedIdx + 2) % suggestionsPool.length],
+    ];
+    const progressiveTask = formatProgressiveMicroAction(
+      rotatedSuggestions[0],
+      domainId,
+      weekNumber,
+      occurrenceInWeek,
+      domainIdx,
+      validScore
+    );
+    const progressiveSuggestions: [string, string, string] = [
+      progressiveTask,
+      rotatedSuggestions[1],
+      rotatedSuggestions[2],
+    ];
+
+    const isLegacyDuplicateInWeek1Or2 = Boolean(
+      isPrevDayUntouched &&
+        weekNumber <= 2 &&
+        localizeDomainText(prevDay?.selectedTask || '') === suggestionsPool[0] &&
+        occurrenceInWeek > 0
+    );
+
     const legacyOrListCustomTasks = sameDomain
       ? (Array.isArray(prevDay.customTasks)
           ? prevDay.customTasks
@@ -569,7 +788,10 @@ function buildDaysForFocusDomains(
       : [];
 
     const preservedMultiGoals =
-      sameDomain && Array.isArray(prevDay.dailyGoals) && prevDay.dailyGoals.length > 1
+      sameDomain &&
+      !isLegacyDuplicateInWeek1Or2 &&
+      Array.isArray(prevDay.dailyGoals) &&
+      prevDay.dailyGoals.length > 1
         ? prevDay.dailyGoals.slice(0, MAX_DAILY_GOALS).map((g, idx) => {
             const gStatus = resolveDailyGoalStatus(g);
             return {
@@ -583,9 +805,10 @@ function buildDaysForFocusDomains(
           })
         : undefined;
 
-    const syncedSelectedTask = sameDomain
-      ? localizeDomainText(prevDay.selectedTask)
-      : suggestionsPool[0];
+    const syncedSelectedTask =
+      sameDomain && !isLegacyDuplicateInWeek1Or2
+        ? localizeDomainText(prevDay.selectedTask)
+        : progressiveTask;
     const syncedCustomSelected = sameDomain ? Boolean(prevDay.isCustomSelected) : false;
     const syncedCompleted = preservedMultiGoals
       ? preservedMultiGoals.every((g) => resolveDailyGoalStatus(g) === 'completed')
@@ -601,7 +824,7 @@ function buildDaysForFocusDomains(
 
     const dailyGoals: DailyGoalItem[] = preservedMultiGoals || [
       {
-        id: (sameDomain && prevDay.dailyGoals?.[0]?.id) || `goal_${dayNum}_1`,
+        id: (sameDomain && !isLegacyDuplicateInWeek1Or2 && prevDay.dailyGoals?.[0]?.id) || `goal_${dayNum}_1`,
         text: syncedSelectedTask,
         status: singleGoalStatus,
         isCompleted: singleGoalStatus === 'completed',
@@ -617,7 +840,7 @@ function buildDaysForFocusDomains(
       domainIcon,
       weekNumber,
       weekTitle,
-      defaultSuggestions: [suggestionsPool[0], suggestionsPool[1], suggestionsPool[2]],
+      defaultSuggestions: progressiveSuggestions,
       selectedTask: syncedSelectedTask,
       customTask: sameDomain ? (prevDay.customTask || '') : '',
       customTasks: legacyOrListCustomTasks,
@@ -664,16 +887,19 @@ export function saveCustomFocusDomainsToStorage(domains: LifeAreaId[] | null): v
 export function applyFocusDomainsToPlan(
   existingPlan: ThirtyDayPlanState,
   selectedDomains: LifeAreaId[],
-  isCustomFocus: boolean
+  isCustomFocus: boolean,
+  scores?: Record<string, number | null | undefined>
 ): ThirtyDayPlanState {
   const normalizedFocus = selectedDomains.slice(0, 3);
   saveCustomFocusDomainsToStorage(isCustomFocus ? normalizedFocus : null);
-  const updatedDays = buildDaysForFocusDomains(normalizedFocus, existingPlan.days);
+  const updatedDays = buildDaysForFocusDomains(normalizedFocus, existingPlan.days, scores);
+  const activeDay = resolveActivePlanDayAndWeek({ ...existingPlan, days: updatedDays }).dayNumber;
   const nextPlan: ThirtyDayPlanState = {
     ...existingPlan,
     focusDomains: normalizedFocus,
     isCustomFocus,
     days: updatedDays,
+    currentDay: activeDay,
   };
   saveThirtyDayPlanToStorage(nextPlan);
   return nextPlan;
@@ -693,12 +919,12 @@ export function generateThirtyDayPlan(
     : evaluatedFocus.length > 0
       ? evaluatedFocus
       : ['health', 'financial', 'spiritual'];
-  const days = buildDaysForFocusDomains(focusDomains);
+  const days = buildDaysForFocusDomains(focusDomains, undefined, scores);
 
-  // تاريخ اليوم بتنسيق عربي جميل
+  // تاريخ اليوم الميلادي بتنسيق عربي موحّد ومقروء
   const now = new Date();
   const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' };
-  const startDateStr = new Intl.DateTimeFormat('ar-EG', options).format(now);
+  const startDateStr = new Intl.DateTimeFormat('ar-u-ca-gregory', options).format(now);
 
   const newPlan: ThirtyDayPlanState = {
     createdAt: Date.now(),
@@ -775,24 +1001,49 @@ export function syncThirtyDayPlanWithScores(
     currentFocus.every((id, idx) => id === liveFocusDomains[idx]) &&
     Boolean(existingPlan.isCustomFocus) === isCustomActive;
 
+  const expectedActiveDay = resolveActivePlanDayAndWeek(existingPlan).dayNumber;
+  const isCurrentDaySynced = existingPlan.currentDay === expectedActiveDay;
+
+  const hasLegacyWeekDuplicatesOrOldMilestone = (() => {
+    const seenWeek12Tasks = new Set<string>();
+    for (const d of existingPlan.days) {
+      if (d.dayNumber <= 14 && !d.isCompleted && !d.isCustomSelected && !d.customTask?.trim()) {
+        const key = `${d.weekNumber}:${d.domainId}:${localizeDomainText(d.selectedTask)}`;
+        if (seenWeek12Tasks.has(key)) return true;
+        seenWeek12Tasks.add(key);
+      }
+      if ((d.dayNumber === 29 || d.dayNumber === 30) && !d.isCompleted && !d.isCustomSelected && !d.customTask?.trim()) {
+        if (!Array.isArray(d.dailyGoals) || d.dailyGoals.length < 3) {
+          return true;
+        }
+      }
+    }
+    return false;
+  })();
+
   const areDaysSynced =
     Array.isArray(existingPlan.days) &&
     existingPlan.days.length === 30 &&
+    !hasLegacyWeekDuplicatesOrOldMilestone &&
     existingPlan.days.every((d) => {
       const expectedDomain = liveFocusDomains[(d.dayNumber - 1) % liveFocusDomains.length];
       return d.domainId === expectedDomain && d.domainTitle === getDomainArabicName(expectedDomain);
     });
 
-  if (isFocusSame && areDaysSynced) {
+  if (isFocusSame && areDaysSynced && isCurrentDaySynced) {
     return { plan: existingPlan, didUpdate: false };
   }
 
-  const updatedDays = buildDaysForFocusDomains(liveFocusDomains, existingPlan.days);
+  const updatedDays = areDaysSynced
+    ? existingPlan.days
+    : buildDaysForFocusDomains(liveFocusDomains, existingPlan.days, scores);
+  const syncedActiveDay = resolveActivePlanDayAndWeek({ ...existingPlan, days: updatedDays }).dayNumber;
   const syncedPlan: ThirtyDayPlanState = {
     ...existingPlan,
     focusDomains: liveFocusDomains,
     isCustomFocus: isCustomActive,
     days: updatedDays,
+    currentDay: syncedActiveDay,
   };
 
   saveThirtyDayPlanToStorage(syncedPlan);
@@ -861,7 +1112,7 @@ export function addGoalToThirtyDayPlanStorage(
     plan = generateThirtyDayPlan(scores);
   }
 
-  const activeDayNum = Math.min(30, Math.max(1, Number(plan.currentDay) || 1));
+  const activeDayNum = resolveActivePlanDayAndWeek(plan).dayNumber;
 
   // تحقق أولاً إن كانت المهمة موجودة مسبقاً في أي يوم من أيام الخطة كهدف مخصص
   const duplicateDay = plan.days.find((d) =>
@@ -906,7 +1157,7 @@ export function addGoalToThirtyDayPlanStorage(
   const primaryGoal = nextGoals[0];
   const allDone = nextGoals.every((g) => g.isCompleted);
 
-  const updatedDays = plan.days.map((d) => {
+  const nextDaysTemp = plan.days.map((d) => {
     if (d.dayNumber !== targetDay.dayNumber) return d;
     return {
       ...d,
@@ -920,15 +1171,129 @@ export function addGoalToThirtyDayPlanStorage(
     };
   });
 
+  const nextActiveDay = resolveActivePlanDayAndWeek({ ...plan, days: nextDaysTemp }).dayNumber;
   const updatedPlan: ThirtyDayPlanState = {
     ...plan,
-    days: updatedDays,
+    days: nextDaysTemp,
+    currentDay: nextActiveDay,
   };
 
   saveThirtyDayPlanToStorage(updatedPlan);
   return {
     added: true,
     dayNumber: targetDay.dayNumber,
+    updatedPlan,
+  };
+}
+
+export interface RescheduleGoalResult {
+  rescheduled: boolean;
+  targetDayNumber?: number;
+  reason?: 'not_found' | 'already_completed' | 'no_slot';
+  updatedPlan: ThirtyDayPlanState;
+}
+
+/**
+ * ترحيل مهمة من يوم محدد إلى أقرب يوم تالٍ متاح (بسعة أقل من 4 أهداف):
+ * - إذا كان اليوم المصدر يحتوي على أكثر من هدف: تُنقل المهمة مباشرة دون احتسابها فائتة.
+ * - إذا كان يحتوي على هدف واحد فقط: يُسجَّل في يوم المصدر كمتخطى (missed) لضمان بقاء هدف واحد على الأقل، وتُضاف نسخة نشطة في اليوم التالي المتاح.
+ */
+export function rescheduleDailyGoalToNextDay(
+  plan: ThirtyDayPlanState,
+  fromDayNum: number,
+  goalId: string
+): RescheduleGoalResult {
+  const fromDay = plan.days.find((d) => d.dayNumber === fromDayNum);
+  if (!fromDay) {
+    return { rescheduled: false, reason: 'not_found', updatedPlan: plan };
+  }
+
+  const fromGoals = resolveDayGoals(fromDay);
+  const targetGoal = fromGoals.find((g) => g.id === goalId);
+  if (!targetGoal) {
+    return { rescheduled: false, reason: 'not_found', updatedPlan: plan };
+  }
+
+  if (resolveDailyGoalStatus(targetGoal) === 'completed') {
+    return { rescheduled: false, reason: 'already_completed', updatedPlan: plan };
+  }
+
+  const trimmedText = targetGoal.text.trim();
+  const nextAvailableDay = plan.days.find(
+    (d) =>
+      d.dayNumber > fromDayNum &&
+      d.dayNumber <= 30 &&
+      resolveDayGoals(d).length < MAX_DAILY_GOALS &&
+      !resolveDayGoals(d).some((g) => g.text.trim() === trimmedText)
+  );
+
+  if (!nextAvailableDay) {
+    return { rescheduled: false, reason: 'no_slot', updatedPlan: plan };
+  }
+
+  const shouldKeepOnSourceAsSkipped = fromGoals.length <= 1;
+  const updatedDays = plan.days.map((d) => {
+    if (d.dayNumber === fromDayNum) {
+      const nextSourceGoals = shouldKeepOnSourceAsSkipped
+        ? fromGoals.map((g) =>
+            g.id === goalId
+              ? { ...g, status: 'missed' as DailyGoalStatus, isCompleted: false, completedAt: undefined }
+              : g
+          )
+        : fromGoals.filter((g) => g.id !== goalId);
+      const customList = nextSourceGoals.filter((g) => g.isCustom).map((g) => g.text);
+      const primary = nextSourceGoals[0];
+      const allDone = nextSourceGoals.every((g) => resolveDailyGoalStatus(g) === 'completed');
+      return {
+        ...d,
+        dailyGoals: nextSourceGoals,
+        customTasks: customList,
+        customTask: customList[0] || '',
+        selectedTask: primary.text,
+        isCustomSelected: Boolean(primary.isCustom),
+        isCompleted: allDone,
+        completedAt: allDone ? (d.completedAt || Date.now()) : undefined,
+      };
+    }
+
+    if (d.dayNumber === nextAvailableDay.dayNumber) {
+      const destGoals = resolveDayGoals(d);
+      const movedGoal: DailyGoalItem = {
+        id: `resched_${fromDayNum}_to_${d.dayNumber}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        text: trimmedText,
+        status: 'pending',
+        isCompleted: false,
+        isCustom: true,
+      };
+      const nextDestGoals = [movedGoal, ...destGoals].slice(0, MAX_DAILY_GOALS);
+      const customList = nextDestGoals.filter((g) => g.isCustom).map((g) => g.text);
+      const primary = nextDestGoals[0];
+      const allDone = nextDestGoals.every((g) => resolveDailyGoalStatus(g) === 'completed');
+      return {
+        ...d,
+        dailyGoals: nextDestGoals,
+        customTasks: customList,
+        customTask: customList[0] || '',
+        selectedTask: primary.text,
+        isCustomSelected: Boolean(primary.isCustom),
+        isCompleted: allDone,
+        completedAt: allDone ? d.completedAt : undefined,
+      };
+    }
+
+    return d;
+  });
+
+  const nextActiveDay = resolveActivePlanDayAndWeek({ ...plan, days: updatedDays }).dayNumber;
+  const updatedPlan: ThirtyDayPlanState = {
+    ...plan,
+    days: updatedDays,
+    currentDay: nextActiveDay,
+  };
+  saveThirtyDayPlanToStorage(updatedPlan);
+  return {
+    rescheduled: true,
+    targetDayNumber: nextAvailableDay.dayNumber,
     updatedPlan,
   };
 }

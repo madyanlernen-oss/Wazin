@@ -82,6 +82,7 @@ export interface EisenhowerGoalItem {
   completed: boolean;
   source: 'advisor' | 'user';
   advisorName?: string;
+  note?: string;
   createdAt?: string;
   isFocus?: boolean;
 }
@@ -159,6 +160,7 @@ export interface DirectorSummaryReport {
   readyToPromoteQueue?: PromotableActionItem[];
   directorGoldenRule: string;
   generatedAt: string;
+  scoreSignature?: string;
 }
 
 export interface ChatMessage {
@@ -195,6 +197,7 @@ export interface WeekData {
   dateRange: string;
   balanceScore: number;
   weeklyHabitCompletion: number; // percentage
+  hasEarnedAdherence?: boolean;
   reflection: string;
   wins: string[];
   challenges: string[];
@@ -234,6 +237,7 @@ export interface ThirtyDayPlanState {
   startDateStr: string;
   focusDomains: LifeAreaId[]; // 3 priority domains
   isCustomFocus?: boolean;
+  isDemoPlan?: boolean;
   days: DayPlanTask[];
   currentDay: number;
 }

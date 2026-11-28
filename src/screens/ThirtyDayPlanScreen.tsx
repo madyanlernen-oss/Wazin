@@ -39,10 +39,14 @@ import {
   extractPriorityDomains,
   generateThirtyDayPlan,
   getStoredCustomFocusDomains,
+  getStoredPlanReflectionNotes,
   getStoredThirtyDayPlan,
+  PlanReflectionNotes,
+  rescheduleDailyGoalToNextDay,
   resolveDailyGoalStatus,
   resolveDayGoals,
   saveCustomFocusDomainsToStorage,
+  savePlanReflectionNotesToStorage,
   saveThirtyDayPlanToStorage,
   syncThirtyDayPlanWithScores,
   toggleDailyGoalStatus,
@@ -57,6 +61,17 @@ import {
   getDomainArabicName,
   localizeDomainText,
 } from '../utils/arabicDomainLabels';
+import { DailyPulseCard, CompletionRewardToast } from '../components/reminders';
+import {
+  buildCompletionRewardNote,
+  buildThirtyDayDailyPulse,
+  CompletionRewardNote,
+  isWithinQuietHours,
+  loadReminderPreferences,
+  maybeSendSoftBrowserNotification,
+  ReminderPreferences,
+  saveReminderPreferences,
+} from '../utils/empatheticReminders';
 
 interface ThirtyDayPlanScreenProps {
   scores: Record<LifeAreaId, number>;
@@ -86,6 +101,16 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [copiedToast, setCopiedToast] = useState(false);
   const [xpPulse, setXpPulse] = useState(false);
+  const [justCompletedGoalId, setJustCompletedGoalId] = useState<string | null>(null);
+  const [reflectionNotes, setReflectionNotes] = useState<PlanReflectionNotes>(() =>
+    getStoredPlanReflectionNotes()
+  );
+  const [reflectionSavedFeedback, setReflectionSavedFeedback] = useState(false);
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(() =>
+    loadReminderPreferences()
+  );
+  const [rewardToast, setRewardToast] = useState<CompletionRewardNote | null>(null);
+  const rewardToastTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [motivationToast, setMotivationToast] = useState<{
     message: string;
     xpDelta: string;
@@ -96,6 +121,8 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
   const limitWarningTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const celebrationTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const xpPulseTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const goalPulseTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reflectionSavedTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const copiedTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [customFocusDomains, setCustomFocusDomains] = useState<LifeAreaId[] | null>(() => {
     const storedCustom = getStoredCustomFocusDomains();
@@ -208,7 +235,7 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
     setCustomFocusDomains(chosen);
     saveCustomFocusDomainsToStorage(chosen);
     if (plan) {
-      const updated = applyFocusDomainsToPlan(plan, chosen, true);
+      const updated = applyFocusDomainsToPlan(plan, chosen, true, scores);
       setPlan(updated);
     }
     setShowFocusModal(false);
@@ -222,7 +249,7 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
     saveCustomFocusDomainsToStorage(null);
     setDraftFocusDomains(resetTarget);
     if (plan) {
-      const updated = applyFocusDomainsToPlan(plan, resetTarget, false);
+      const updated = applyFocusDomainsToPlan(plan, resetTarget, false, scores);
       setPlan(updated);
     }
     setShowFocusModal(false);
@@ -241,6 +268,9 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
       if (limitWarningTimeoutRef.current) clearTimeout(limitWarningTimeoutRef.current);
       if (celebrationTimeoutRef.current) clearTimeout(celebrationTimeoutRef.current);
       if (xpPulseTimeoutRef.current) clearTimeout(xpPulseTimeoutRef.current);
+      if (goalPulseTimeoutRef.current) clearTimeout(goalPulseTimeoutRef.current);
+      if (reflectionSavedTimeoutRef.current) clearTimeout(reflectionSavedTimeoutRef.current);
+      if (rewardToastTimeoutRef.current) clearTimeout(rewardToastTimeoutRef.current);
       if (copiedTimeoutRef.current) clearTimeout(copiedTimeoutRef.current);
     };
   }, []);
@@ -252,12 +282,13 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
     'خطوة واعية تقرّبك من هدفك.',
   ];
 
-  // Unified commit helper keeping dailyGoals (1..4), selectedTask, customTasks, and day completion in sync
+  // Unified commit helper keeping dailyGoals (1..4), selectedTask, customTasks, and active day counter strictly synced
   const commitDayGoalsUpdate = (
     targetDayNum: number,
     nextGoalsRaw: DailyGoalItem[],
     triggerCelebrationOnComplete: boolean = false,
-    autoAdvanceIfSelected: boolean = false
+    autoAdvanceIfSelected: boolean = false,
+    completedGoalId?: string
   ) => {
     if (!plan || nextGoalsRaw.length === 0) return;
     const prevDay = plan.days.find((d) => d.dayNumber === targetDayNum);
@@ -289,37 +320,61 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
     if (addedTasksDone > 0 || (newlyCompletedDay && triggerCelebrationOnComplete)) {
       setXpPulse(true);
       if (xpPulseTimeoutRef.current) clearTimeout(xpPulseTimeoutRef.current);
-      xpPulseTimeoutRef.current = setTimeout(() => setXpPulse(false), 500);
+      xpPulseTimeoutRef.current = setTimeout(() => setXpPulse(false), 650);
+
+      const pulseId =
+        completedGoalId ||
+        nextGoals.find((g) => resolveDailyGoalStatus(g) === 'completed')?.id ||
+        null;
+      if (pulseId) {
+        setJustCompletedGoalId(pulseId);
+        if (goalPulseTimeoutRef.current) clearTimeout(goalPulseTimeoutRef.current);
+        goalPulseTimeoutRef.current = setTimeout(() => setJustCompletedGoalId(null), 1500);
+      }
     }
 
-    if (newlyCompletedDay && triggerCelebrationOnComplete) {
-      try {
-        confetti({
-          particleCount: 45,
-          spread: 55,
-          origin: { y: 0.75 },
-        });
-      } catch {
-        // ignore
+    if ((newlyCompletedDay || addedTasksDone > 0) && triggerCelebrationOnComplete) {
+      if (newlyCompletedDay) {
+        try {
+          confetti({
+            particleCount: 45,
+            spread: 55,
+            origin: { y: 0.75 },
+          });
+        } catch {
+          // ignore
+        }
       }
-      const gainedXp = addedTasksDone * XP_PER_TASK + XP_DAY_BONUS;
-      setMotivationToast({
-        message: '🎉 رائع جداً! أتممت هدف اليوم بالكامل.',
-        xpDelta: `+${gainedXp} XP`,
-        kind: 'day',
-      });
-      if (celebrationTimeoutRef.current) clearTimeout(celebrationTimeoutRef.current);
-      celebrationTimeoutRef.current = setTimeout(() => setMotivationToast(null), 2800);
-    } else if (addedTasksDone > 0 && triggerCelebrationOnComplete) {
-      const praise =
-        TASK_MICRO_PRAISE[(targetDayNum + nextCompletedCount) % TASK_MICRO_PRAISE.length];
-      setMotivationToast({
-        message: praise,
-        xpDelta: `+${addedTasksDone * XP_PER_TASK} XP`,
-        kind: 'task',
-      });
-      if (celebrationTimeoutRef.current) clearTimeout(celebrationTimeoutRef.current);
-      celebrationTimeoutRef.current = setTimeout(() => setMotivationToast(null), 2100);
+
+      const gainedXp = newlyCompletedDay
+        ? addedTasksDone * XP_PER_TASK + XP_DAY_BONUS
+        : addedTasksDone * XP_PER_TASK;
+
+      const updatedPrefs: ReminderPreferences = {
+        ...reminderPrefs,
+        lastPlanActivityAt: Date.now(),
+      };
+      saveReminderPreferences(updatedPrefs);
+      setReminderPrefs(updatedPrefs);
+
+      const canToast =
+        updatedPrefs.toastsEnabled &&
+        (!updatedPrefs.mutedUntil || updatedPrefs.mutedUntil <= Date.now()) &&
+        !isWithinQuietHours(updatedPrefs);
+
+      if (canToast) {
+        const reward = buildCompletionRewardNote({
+          surface: 'thirty_day_plan',
+          areaId: prevDay.domainId,
+          dayNumber: targetDayNum,
+          isFullDay: newlyCompletedDay,
+          xpDelta: `+${gainedXp} XP`,
+        });
+        setRewardToast(reward);
+        maybeSendSoftBrowserNotification(reward.title, reward.message, updatedPrefs);
+        if (rewardToastTimeoutRef.current) clearTimeout(rewardToastTimeoutRef.current);
+        rewardToastTimeoutRef.current = setTimeout(() => setRewardToast(null), 4000);
+      }
     }
 
     const updatedDays = plan.days.map((d) => {
@@ -336,10 +391,10 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
       };
     });
 
-    let nextCurrentDay = plan.currentDay;
-    if (allGoalsDone && targetDayNum < 30) {
-      nextCurrentDay = Math.max(plan.currentDay, targetDayNum + 1);
-    }
+    const nextCurrentDay = resolveActivePlanDayAndWeek({
+      ...plan,
+      days: updatedDays,
+    }).dayNumber;
 
     const updatedPlan: ThirtyDayPlanState = {
       ...plan,
@@ -353,7 +408,7 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
     if (autoAdvanceIfSelected && newlyCompletedDay && targetDayNum === selectedDayNum && targetDayNum < 30) {
       setTimeout(() => {
         setSelectedDayNum((prev) => Math.min(30, prev + 1));
-      }, 400);
+      }, 450);
     }
   };
 
@@ -433,10 +488,57 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
     const targetDay = plan.days.find((d) => d.dayNumber === targetDayNum);
     if (!targetDay) return;
     const goals = resolveDayGoals(targetDay);
+    const targetGoal = goals.find((g) => g.id === goalId);
+    const willBeCompleted =
+      action === 'completed' && targetGoal && resolveDailyGoalStatus(targetGoal) !== 'completed';
     const nextGoals = goals.map((g) =>
       g.id === goalId ? toggleDailyGoalStatus(g, action) : g
     );
-    commitDayGoalsUpdate(targetDayNum, nextGoals, action === 'completed', false);
+    commitDayGoalsUpdate(
+      targetDayNum,
+      nextGoals,
+      action === 'completed',
+      false,
+      willBeCompleted ? goalId : undefined
+    );
+  };
+
+  // Handler: Reschedule a pending/skipped task to the next available day (< 4 goals/day)
+  const handleRescheduleGoal = (targetDayNum: number, goalId: string) => {
+    if (!plan) return;
+    const res = rescheduleDailyGoalToNextDay(plan, targetDayNum, goalId);
+    if (!res.rescheduled || !res.targetDayNumber) {
+      triggerGoalLimitWarning(
+        res.reason === 'already_completed'
+          ? 'تم إتمام هذه المهمة بالفعل ولا تحتاج إلى ترحيل.'
+          : 'لا يوجد يوم تالٍ متاح بسعة أقل من 4 مهام للترحيل إليه.'
+      );
+      return;
+    }
+
+    setPlan(res.updatedPlan);
+    setMotivationToast({
+      message: `تم ترحيل المهمة بمرونة إلى اليوم ${res.targetDayNumber}`,
+      xpDelta: `يوم ${res.targetDayNumber}`,
+      kind: 'task',
+    });
+    if (celebrationTimeoutRef.current) clearTimeout(celebrationTimeoutRef.current);
+    celebrationTimeoutRef.current = setTimeout(() => setMotivationToast(null), 2400);
+  };
+
+  const handleUpdateReflectionField = (
+    field: keyof Omit<PlanReflectionNotes, 'updatedAt'>,
+    value: string
+  ) => {
+    const nextNotes: PlanReflectionNotes = {
+      ...reflectionNotes,
+      [field]: value,
+    };
+    setReflectionNotes(nextNotes);
+    savePlanReflectionNotesToStorage(nextNotes);
+    setReflectionSavedFeedback(true);
+    if (reflectionSavedTimeoutRef.current) clearTimeout(reflectionSavedTimeoutRef.current);
+    reflectionSavedTimeoutRef.current = setTimeout(() => setReflectionSavedFeedback(false), 1800);
   };
 
   // Handler: Remove a goal/task from the selected day (keeping at least 1 goal per day)
@@ -704,8 +806,17 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
                     <CalendarDays className="w-5 h-5 text-[#0F6E6E] dark:text-cyan-400" />
                     <span>خطة التوازن لـ 30 يوماً</span>
                   </h1>
-                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700/70">
                     بدأت: {plan.startDateStr}
+                  </span>
+                  <span
+                    className="text-[11px] font-black px-2.5 py-0.5 rounded-full bg-[#0F6E6E]/10 dark:bg-cyan-950/60 text-[#0F6E6E] dark:text-cyan-300 border border-[#0F6E6E]/25 dark:border-cyan-700/60"
+                    title="أول يوم غير مكتمل في جدول الـ 30 يوماً"
+                  >
+                    اليوم النشط:{' '}
+                    <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono">
+                      {activeFocusDay.dayNumber} / 30
+                    </span>
                   </span>
                 </div>
 
@@ -809,18 +920,25 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
             {/* Row 2: Clean Overall Top Progress Bar */}
             <div className="pt-1 space-y-1.5">
               <div className="flex items-center justify-between gap-2 text-xs font-bold flex-wrap">
-                <span className="text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                <span className="text-slate-600 dark:text-slate-200 flex items-center gap-1.5 flex-wrap">
                   <CheckCircle2 className="w-4 h-4 text-[#0F6E6E] dark:text-cyan-400" />
-                  <span>تقدم الخطة الكلي:</span>
+                  <span>إنجاز المهام:</span>
                   <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono font-black text-[#0F172A] dark:text-white">
                     {gamification.completedTasks} / {gamification.totalTasks}
                   </span>
-                  <span>مهمة</span>
-                  <span className="text-slate-300 dark:text-slate-700">•</span>
-                  <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono text-slate-500 dark:text-slate-400">
-                    {completedCount} / 30
+                  <span className="text-slate-300 dark:text-slate-600">•</span>
+                  <span className="text-slate-600 dark:text-slate-300">الأيام المكتملة:</span>
+                  <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono font-black text-[#0F6E6E] dark:text-cyan-300">
+                    {gamification.completedDays} / 30
                   </span>
-                  <span className="text-slate-500 dark:text-slate-400">يوماً</span>
+                  {gamification.missedTasks > 0 && (
+                    <>
+                      <span className="text-slate-300 dark:text-slate-600">•</span>
+                      <span className="text-rose-700 dark:text-rose-300 text-[11px] font-bold">
+                        متخطى: <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono">{gamification.missedTasks}</span>
+                      </span>
+                    </>
+                  )}
                 </span>
                 <span
                   dir="ltr"
@@ -830,7 +948,7 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
                   {gamification.overallPercent}%
                 </span>
               </div>
-              <div className="relative w-full h-2.5 bg-slate-100 dark:bg-slate-800/90 rounded-full overflow-hidden">
+            <div className="relative w-full h-2.5 bg-slate-100 dark:bg-slate-800/90 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-[#0F6E6E] via-teal-500 to-emerald-500 dark:from-cyan-400 dark:via-teal-400 dark:to-emerald-400 transition-all duration-500 rounded-full"
                   style={{ width: `${gamification.overallPercent}%` }}
@@ -838,6 +956,19 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Calm Daily Pulse Card ("نبضة اليوم" & "العودة بلا لوم" + Quiet Hours) */}
+          <DailyPulseCard
+            pulse={buildThirtyDayDailyPulse(plan, reminderPrefs)}
+            preferences={reminderPrefs}
+            onChangePreferences={setReminderPrefs}
+            onCompletePulseTask={(pulse) => {
+              if (pulse.targetDayNumber && pulse.targetGoalId) {
+                selectDayAndSyncWeek(pulse.targetDayNumber);
+                handleToggleGoalStatus(pulse.targetDayNumber, pulse.targetGoalId, 'completed');
+              }
+            }}
+          />
 
           {/* Main Plan Area: Focused Two-Column Hierarchy (Today's Focus + Collapsible Weeks) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start print:hidden">
@@ -847,26 +978,58 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
               <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 flex-wrap">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#0F6E6E] dark:bg-[#0891B2] text-white text-[11px] font-black">
-                    <span>تركيز اليوم</span>
+                    <span>{selectedDayNum >= 29 ? 'محطة الختام' : 'تركيز اليوم'}</span>
                   </span>
-                  <span className="text-xs font-extrabold text-[#0F172A] dark:text-slate-200">
+                  <span className="text-xs font-extrabold text-[#0F172A] dark:text-slate-100">
                     اليوم <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono">{selectedDayNum} / 30</span>
                   </span>
-                  {selectedDayNum !== activeFocusDay.dayNumber && completedCount < 30 && (
+                  {selectedDayNum !== activeFocusDay.dayNumber && gamification.completedDays < 30 && (
                     <button
                       type="button"
                       onClick={() => selectDayAndSyncWeek(activeFocusDay.dayNumber)}
-                      className="text-[11px] font-bold text-[#0F6E6E] dark:text-cyan-400 hover:underline cursor-pointer"
+                      className="text-[11px] font-bold text-[#0F6E6E] dark:text-cyan-300 hover:underline cursor-pointer"
                     >
                       العودة لليوم النشط (<span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono">{activeFocusDay.dayNumber}</span>)
                     </button>
                   )}
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold">
-                  <span>{currentTask?.domainIcon || '🎯'}</span>
-                  <span>{currentTask ? getDomainArabicName(currentTask.domainId || currentTask.domainTitle) : ''}</span>
+                  <span>{selectedDayNum >= 29 ? '🏁' : currentTask?.domainIcon || '🎯'}</span>
+                  <span>
+                    {selectedDayNum === 29
+                      ? 'مراجعة وتقييم الإنجاز'
+                      : selectedDayNum === 30
+                        ? 'التأمل الختامي والانطلاقة'
+                        : currentTask
+                          ? getDomainArabicName(currentTask.domainId || currentTask.domainTitle)
+                          : ''}
+                  </span>
                 </span>
               </div>
+
+              {/* Dedicated Milestone Callout Banner for Day 29 & Day 30 */}
+              {(selectedDayNum === 29 || selectedDayNum === 30) && (
+                <div className="rounded-2xl p-3.5 bg-gradient-to-l from-amber-50/90 via-teal-50/60 to-white dark:from-amber-950/35 dark:via-cyan-950/35 dark:to-[#071318] border border-amber-300/70 dark:border-amber-700/50 space-y-1.5 text-right">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-black text-amber-800 dark:text-amber-300">
+                      <Award className="w-4 h-4 flex-shrink-0" />
+                      <span>
+                        {selectedDayNum === 29
+                          ? 'محطة المراجعة الشاملة (اليوم 29)'
+                          : 'محطة التأمل الختامي وإعادة التقييم (اليوم 30)'}
+                      </span>
+                    </span>
+                    <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-800 dark:text-amber-200">
+                      3 خطوات ختامية
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                    {selectedDayNum === 29
+                      ? 'توقّف اليوم لقراءة أثرك الحقيقي في عنق الزجاجة واستخلاص الدروس قبل إغلاق الدورة.'
+                      : 'وثّق تحوّلاتك خلال 30 يوماً ثم حدّث تقييم عجلة الحياة لترى الفارق بالأرقام وتنطلق للدورة التالية.'}
+                  </p>
+                </div>
+              )}
 
               {/* Live Daily Completion Counter (✓ / ✕ partial tracking) */}
               <div className="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-[#071318] border border-slate-200/80 dark:border-slate-800 space-y-2">
@@ -915,107 +1078,213 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
                 </div>
               </div>
 
-              {/* Active Daily Goals Checklist (1 to 4 tasks with ✓ Done & ✕ Missed toggle buttons) */}
-              <div className="space-y-2">
+              {/* Active Daily Goals Checklist (1 to 4 tasks with labeled Complete ✓, Skip ✕ & Reschedule buttons + instant feedback) */}
+              <div className="space-y-2.5">
                 {currentDayGoals.map((goal, gIdx) => {
                   const cleanGoalText = localizeDomainText(goal.text);
                   const goalStatus = resolveDailyGoalStatus(goal);
                   const isDone = goalStatus === 'completed';
                   const isMissed = goalStatus === 'missed';
+                  const isJustCompleted = justCompletedGoalId === goal.id && isDone;
+                  const canReschedule = selectedDayNum < 30 && !isDone;
 
                   return (
                     <div
                       key={goal.id}
-                      className={`w-full text-right p-3.5 rounded-2xl text-xs sm:text-sm font-bold transition-all flex items-start gap-2.5 border group ${isDone
-                          ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-emerald-300/80 dark:border-emerald-800/70 text-emerald-950 dark:text-emerald-100'
-                          : isMissed
-                            ? 'bg-rose-50/45 dark:bg-rose-950/15 border-rose-200/70 dark:border-rose-900/50 text-slate-500 dark:text-slate-400'
-                            : 'bg-[#0F6E6E]/8 dark:bg-cyan-950/40 border-[#0F6E6E]/40 dark:border-cyan-500/40 text-[#0F172A] dark:text-white shadow-2xs'
+                      className={`w-full text-right p-3.5 rounded-2xl text-xs sm:text-sm font-bold transition-all duration-300 flex flex-col gap-2.5 border group ${isJustCompleted
+                          ? 'bg-emerald-100/90 dark:bg-emerald-900/45 border-emerald-500 dark:border-emerald-400 ring-2 ring-emerald-400/70 shadow-md scale-[1.01] text-emerald-950 dark:text-emerald-50'
+                          : isDone
+                            ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-emerald-300/80 dark:border-emerald-800/70 text-emerald-950 dark:text-emerald-100'
+                            : isMissed
+                              ? 'bg-rose-50/45 dark:bg-rose-950/15 border-rose-200/70 dark:border-rose-900/50 text-slate-600 dark:text-slate-300'
+                              : 'bg-[#0F6E6E]/8 dark:bg-cyan-950/40 border-[#0F6E6E]/40 dark:border-cyan-500/40 text-[#0F172A] dark:text-white shadow-2xs'
                         }`}
                     >
-                      {/* Explicit ✓ Done & ✕ Missed Action Buttons */}
-                      <div role="group" aria-label={`حالة الهدف ${gIdx + 1}`} className="flex items-center gap-1 flex-shrink-0 mt-0.5">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleGoalStatus(selectedDayNum, goal.id, 'completed')}
+                          className="flex-1 min-w-0 text-right cursor-pointer"
+                        >
+                          <div className="flex items-center gap-1.5 mb-1 flex-wrap">
+                            <span className="text-[10px] font-black text-[#0F6E6E] dark:text-cyan-300">
+                              هدف <span dir="ltr" className="font-mono [unicode-bidi:isolate]">{gIdx + 1}</span>
+                            </span>
+                            {goal.isCustom && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-teal-500/15 dark:bg-cyan-500/20 text-[#0F6E6E] dark:text-cyan-300 font-black">
+                                مخصص
+                              </span>
+                            )}
+                            {isDone && (
+                              <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.2 rounded-md bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 font-black">
+                                تم الإنجاز ✓
+                              </span>
+                            )}
+                            {isJustCompleted && (
+                              <span
+                                dir="ltr"
+                                style={{ unicodeBidi: 'isolate' }}
+                                className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-600 text-white font-mono font-black animate-pulse shadow-xs"
+                              >
+                                +{XP_PER_TASK} XP!
+                              </span>
+                            )}
+                            {isMissed && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 font-black">
+                                متخطى / فائت ✕
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`leading-relaxed block break-words ${isDone
+                                ? 'line-through text-emerald-800/80 dark:text-emerald-200/80'
+                                : isMissed
+                                  ? 'line-through text-slate-500 dark:text-slate-400 decoration-rose-400/70'
+                                  : ''
+                              }`}
+                          >
+                            {isolateNumbersInText(cleanGoalText)}
+                          </span>
+                        </button>
+
+                        {currentDayGoals.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDailyGoal(goal.id)}
+                            aria-label="حذف الهدف من اليوم"
+                            title="حذف هذه المهمة من اليوم"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 dark:text-slate-300 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer flex-shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Explicit Labeled Action Bar with Descriptive Tooltips */}
+                      <div
+                        role="group"
+                        aria-label={`إجراءات الهدف ${gIdx + 1}`}
+                        className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/80 flex-wrap"
+                      >
                         <button
                           type="button"
                           onClick={() => handleToggleGoalStatus(selectedDayNum, goal.id, 'completed')}
                           aria-pressed={isDone}
-                          aria-label={isDone ? `إلغاء إنجاز الهدف ${gIdx + 1}` : `تحديد الهدف ${gIdx + 1} كمُنجز`}
-                          title="تم الإنجاز (✓)"
-                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${isDone
+                          aria-label={isDone ? `إلغاء إنجاز الهدف ${gIdx + 1}` : `إتمام الهدف ${gIdx + 1}`}
+                          title={isDone ? 'إلغاء تحديد الإتمام وإرجاع المهمة لقيد التنفيذ' : `تحديد المهمة كمُنجزة (+${XP_PER_TASK} XP)`}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-black transition-all cursor-pointer ${isDone
                               ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-600 text-white shadow-2xs'
-                              : 'bg-white dark:bg-[#0B161C] border-slate-300 dark:border-slate-600 text-slate-400 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400'
+                              : 'bg-white dark:bg-[#0B161C] border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300'
                             }`}
                         >
-                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          <Check className="w-3 h-3 stroke-[3]" />
+                          <span>{isDone ? 'مُنجزة' : 'إتمام'}</span>
                         </button>
 
                         <button
                           type="button"
                           onClick={() => handleToggleGoalStatus(selectedDayNum, goal.id, 'missed')}
                           aria-pressed={isMissed}
-                          aria-label={isMissed ? `إلغاء تحديد الهدف ${gIdx + 1} كفائت` : `تحديد الهدف ${gIdx + 1} كفائت`}
-                          title="فائت / لم يُنجز (✕)"
-                          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-all cursor-pointer ${isMissed
-                              ? 'bg-rose-600/85 hover:bg-rose-700 border-rose-600 text-white shadow-2xs'
-                              : 'bg-white dark:bg-[#0B161C] border-slate-300 dark:border-slate-600 text-slate-400 hover:border-rose-400 hover:text-rose-500 dark:hover:text-rose-400'
+                          aria-label={isMissed ? `إلغاء تخطي الهدف ${gIdx + 1}` : `تخطي الهدف ${gIdx + 1}`}
+                          title={isMissed ? 'إلغاء حالة التخطي وإرجاعها لقيد التنفيذ' : 'تخطي اليوم / تسجيل كفائتة دون حذف'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer ${isMissed
+                              ? 'bg-rose-600/90 hover:bg-rose-700 border-rose-600 text-white shadow-2xs'
+                              : 'bg-white dark:bg-[#0B161C] border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-rose-400 hover:text-rose-600 dark:hover:text-rose-300'
                             }`}
                         >
-                          <X className="w-3.5 h-3.5 stroke-[2.75]" />
+                          <X className="w-3 h-3 stroke-[2.75]" />
+                          <span>{isMissed ? 'متخطى' : 'تخطي'}</span>
                         </button>
+
+                        {canReschedule && (
+                          <button
+                            type="button"
+                            onClick={() => handleRescheduleGoal(selectedDayNum, goal.id)}
+                            aria-label={`ترحيل الهدف ${gIdx + 1} لليوم التالي المتاح`}
+                            title="ترحيل المهمة تلقائياً إلى أقرب يوم تالٍ متاح في الخطة"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B161C] text-[11px] font-bold text-[#0F6E6E] dark:text-cyan-300 hover:border-[#0F6E6E] dark:hover:border-cyan-400 hover:bg-teal-50/70 dark:hover:bg-cyan-950/50 transition-all cursor-pointer"
+                          >
+                            <ArrowLeft className="w-3 h-3" />
+                            <span>ترحيل للغد</span>
+                          </button>
+                        )}
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleGoalStatus(selectedDayNum, goal.id, 'completed')}
-                        className="flex-1 min-w-0 text-right cursor-pointer"
-                      >
-                        <div className="flex items-center gap-1.5 mb-0.5 flex-wrap">
-                          <span className="text-[10px] font-black text-[#0F6E6E] dark:text-cyan-300">
-                            هدف <span dir="ltr" className="font-mono [unicode-bidi:isolate]">{gIdx + 1}</span>
-                          </span>
-                          {goal.isCustom && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-teal-500/15 dark:bg-cyan-500/20 text-[#0F6E6E] dark:text-cyan-300 font-black">
-                              مخصص
-                            </span>
-                          )}
-                          {isDone && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-black">
-                              منجز ✓
-                            </span>
-                          )}
-                          {isMissed && (
-                            <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 font-black">
-                              فائت ✕
-                            </span>
-                          )}
-                        </div>
-                        <span
-                          className={`leading-relaxed block break-words ${isDone
-                              ? 'line-through text-emerald-800/75 dark:text-emerald-300/75'
-                              : isMissed
-                                ? 'line-through text-slate-400 dark:text-slate-500 decoration-rose-400/70'
-                                : ''
-                            }`}
-                        >
-                          {isolateNumbersInText(cleanGoalText)}
-                        </span>
-                      </button>
-
-                      {currentDayGoals.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveDailyGoal(goal.id)}
-                          aria-label="حذف الهدف من اليوم"
-                          title="حذف الهدف"
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer flex-shrink-0"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
                     </div>
                   );
                 })}
               </div>
+
+              {/* Structured Reflection Journal on Day 29 & Day 30 Milestone */}
+              {(selectedDayNum === 29 || selectedDayNum === 30) && (
+                <div className="rounded-2xl border border-teal-200/80 dark:border-cyan-800/50 bg-slate-50/80 dark:bg-[#071318] p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-[#0F172A] dark:text-white">
+                      دفتر المراجعة والتأمل الختامي
+                    </span>
+                    {reflectionSavedFeedback ? (
+                      <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300">
+                        تم الحفظ محلياً ✓
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-300">
+                        يُحفظ تلقائياً على جهازك
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5 text-right">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        {selectedDayNum === 29
+                          ? 'أبرز تحسّن لمسته في مجال الأولوية الأهم:'
+                          : 'أهم 3 مكاسب أو تحوّلات حققتها خلال الـ 30 يوماً:'}
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={reflectionNotes.biggestWin}
+                        onChange={(e) => handleUpdateReflectionField('biggestWin', e.target.value)}
+                        placeholder="اكتب خلاصة تجربتك هنا..."
+                        className="w-full rounded-xl bg-white dark:bg-[#0B161C] border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-[#0F172A] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:border-[#0F6E6E] dark:focus:border-cyan-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200 mb-1">
+                        {selectedDayNum === 29
+                          ? 'العائق الرئيسي الذي كشفته الخطة وخطة تجاوزه:'
+                          : 'الركيزة التي ستنطلق منها في دورتك القادمة:'}
+                      </label>
+                      <input
+                        type="text"
+                        value={selectedDayNum === 29 ? reflectionNotes.keyLesson : reflectionNotes.nextCycleFocus}
+                        onChange={(e) =>
+                          handleUpdateReflectionField(
+                            selectedDayNum === 29 ? 'keyLesson' : 'nextCycleFocus',
+                            e.target.value
+                          )
+                        }
+                        placeholder={
+                          selectedDayNum === 29
+                            ? 'مثال: تخصيص 10 دقائق صباحاً قبل الانشغال بالعمل...'
+                            : 'مثال: تثبيت الجانب الصحي وتطوير الجانب المالي...'
+                        }
+                        className="w-full rounded-xl bg-white dark:bg-[#0B161C] border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs text-[#0F172A] dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-400 focus:outline-none focus:border-[#0F6E6E] dark:focus:border-cyan-400"
+                      />
+                    </div>
+                  </div>
+
+                  {selectedDayNum === 30 && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('dashboard')}
+                      className="w-full py-2 px-3 rounded-xl bg-[#0F6E6E]/10 hover:bg-[#0F6E6E]/20 dark:bg-cyan-500/15 dark:hover:bg-cyan-500/25 border border-[#0F6E6E]/30 dark:border-cyan-500/40 text-xs font-black text-[#0F6E6E] dark:text-cyan-300 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <span>إعادة تقييم عجلة الحياة في لوحة التحكم</span>
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Sleek Custom Goal Input Bar (Press Enter or + إضافة, capped at 4 goals/day) */}
               <div className="space-y-2">
@@ -1366,14 +1635,19 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
                                         const st = resolveDailyGoalStatus(goal);
                                         const isDone = st === 'completed';
                                         const isMissed = st === 'missed';
+                                        const isRowJustDone = justCompletedGoalId === goal.id && isDone;
 
                                         return (
-                                          <div key={goal.id} className="flex items-start justify-between gap-2">
+                                          <div
+                                            key={goal.id}
+                                            className={`flex items-start justify-between gap-2 rounded-lg transition-all ${isRowJustDone ? 'bg-emerald-500/15 px-1.5 py-1 ring-1 ring-emerald-400/70' : ''
+                                              }`}
+                                          >
                                             <span
                                               className={`text-xs leading-relaxed font-semibold flex items-start gap-1.5 min-w-0 flex-1 ${isDone
-                                                  ? 'line-through text-emerald-700/80 dark:text-emerald-300/80'
+                                                  ? 'line-through text-emerald-700/85 dark:text-emerald-300/85'
                                                   : isMissed
-                                                    ? 'line-through text-slate-400 dark:text-slate-500 decoration-rose-400/70'
+                                                    ? 'line-through text-slate-500 dark:text-slate-400 decoration-rose-400/70'
                                                     : 'text-[#334155] dark:text-slate-200'
                                                 }`}
                                             >
@@ -1382,6 +1656,11 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
                                                   }`}
                                               />
                                               <span>{isolateNumbersInText(localizeDomainText(goal.text))}</span>
+                                              {isRowJustDone && (
+                                                <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="text-[10px] font-mono font-black text-emerald-700 dark:text-emerald-300 flex-shrink-0">
+                                                  +{XP_PER_TASK} XP
+                                                </span>
+                                              )}
                                             </span>
 
                                             <div className="flex items-center gap-1 flex-shrink-0">
@@ -1393,13 +1672,14 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
                                                 }}
                                                 aria-pressed={isDone}
                                                 aria-label={`تحديد المهمة ${gIdx + 1} في يوم ${day.dayNumber} كمُنجزة`}
-                                                title="منجز (✓)"
-                                                className={`w-6 h-6 rounded-md border flex items-center justify-center transition-all cursor-pointer ${isDone
+                                                title={isDone ? 'إلغاء إتمام المهمة' : `إتمام المهمة (+${XP_PER_TASK} XP)`}
+                                                className={`px-1.5 h-6 rounded-md border inline-flex items-center gap-1 text-[10px] font-bold transition-all cursor-pointer ${isDone
                                                     ? 'bg-emerald-600 border-emerald-600 text-white'
-                                                    : 'bg-white dark:bg-[#0B161C] border-slate-300 dark:border-slate-700 text-slate-400 hover:border-emerald-500 hover:text-emerald-600'
+                                                    : 'bg-white dark:bg-[#0B161C] border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-300'
                                                   }`}
                                               >
                                                 <Check className="w-3 h-3 stroke-[3]" />
+                                                <span className="hidden sm:inline">{isDone ? 'مُنجز' : 'إتمام'}</span>
                                               </button>
                                               <button
                                                 type="button"
@@ -1408,15 +1688,30 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
                                                   handleToggleGoalStatus(day.dayNumber, goal.id, 'missed');
                                                 }}
                                                 aria-pressed={isMissed}
-                                                aria-label={`تحديد المهمة ${gIdx + 1} في يوم ${day.dayNumber} كفائتة`}
-                                                title="فائت (✕)"
-                                                className={`w-6 h-6 rounded-md border flex items-center justify-center transition-all cursor-pointer ${isMissed
+                                                aria-label={`تخطي المهمة ${gIdx + 1} في يوم ${day.dayNumber}`}
+                                                title={isMissed ? 'إلغاء التخطي' : 'تخطي / فائت اليوم'}
+                                                className={`px-1.5 h-6 rounded-md border inline-flex items-center gap-1 text-[10px] font-bold transition-all cursor-pointer ${isMissed
                                                     ? 'bg-rose-600/85 border-rose-600 text-white'
-                                                    : 'bg-white dark:bg-[#0B161C] border-slate-300 dark:border-slate-700 text-slate-400 hover:border-rose-400 hover:text-rose-500'
+                                                    : 'bg-white dark:bg-[#0B161C] border-slate-300 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:border-rose-400 hover:text-rose-500 dark:hover:text-rose-300'
                                                   }`}
                                               >
                                                 <X className="w-3 h-3 stroke-[2.75]" />
+                                                <span className="hidden sm:inline">{isMissed ? 'متخطى' : 'تخطي'}</span>
                                               </button>
+                                              {day.dayNumber < 30 && !isDone && (
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    handleRescheduleGoal(day.dayNumber, goal.id);
+                                                  }}
+                                                  aria-label={`ترحيل المهمة ${gIdx + 1} من يوم ${day.dayNumber} إلى اليوم التالي`}
+                                                  title="ترحيل لليوم التالي المتاح"
+                                                  className="px-1.5 h-6 rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-[#0B161C] text-[#0F6E6E] dark:text-cyan-300 hover:border-[#0F6E6E] dark:hover:border-cyan-400 inline-flex items-center gap-1 text-[10px] font-bold transition-all cursor-pointer"
+                                                >
+                                                  <ArrowLeft className="w-3 h-3" />
+                                                </button>
+                                              )}
                                             </div>
                                           </div>
                                         );
@@ -1485,7 +1780,7 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
                 </div>
 
                 {/* Local Privacy Notice */}
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 dark:text-slate-500">
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-300">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-teal-600 dark:text-cyan-400" />
                     <span>يُسجّل تقدمك محلياً على جهازك فقط.</span>
@@ -1722,6 +2017,22 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
           </span>
         </div>
       )}
+
+      {/* Calm Instant Completion Reward Toast */}
+      <CompletionRewardToast
+        reward={rewardToast}
+        onDismiss={() => setRewardToast(null)}
+        onMuteToasts={() => {
+          const muted: ReminderPreferences = {
+            ...reminderPrefs,
+            toastsEnabled: false,
+            mutedUntil: Date.now() + 24 * 60 * 60 * 1000,
+          };
+          saveReminderPreferences(muted);
+          setReminderPrefs(muted);
+          setRewardToast(null);
+        }}
+      />
     </div>
   );
 };
