@@ -4,13 +4,14 @@ export const INITIAL_EISENHOWER_GOALS: EisenhowerGoalItem[] = [
   // 0. أهداف يومية (Daily Goals)
   {
     id: 'g_daily_1',
-    title: 'مراجعة أولويات اليوم (3 مهام أساسية) قبل فتح رسائل البريد',
+    title: 'تحديد 3 أولويات هادئة ليومك قبل الانشغال بالرسائل والمهام الطارئة',
     quadrant: 'q1_urgent_important',
     timeframe: 'daily',
     areaId: 'career',
     completed: true,
     source: 'advisor',
     advisorName: 'م. طارق المهني',
+    note: 'يمنح بداية يومك وضوحاً ويخفف التشتت الصباحي',
   },
   {
     id: 'g_daily_2',
@@ -45,32 +46,35 @@ export const INITIAL_EISENHOWER_GOALS: EisenhowerGoalItem[] = [
   // 1. مهم وعاجل (نفّذ الآن)
   {
     id: 'g1',
-    title: 'تسليم المسودة النهائية لمشروع التحول الرقمي بالعمل',
+    title: 'إنهاء الالتزام المهني الأساسي لهذا الأسبوع في جلسة تركيز هادئة',
     quadrant: 'q1_urgent_important',
     timeframe: 'weekly',
     areaId: 'career',
     completed: false,
     source: 'advisor',
     advisorName: 'م. طارق المهني',
+    note: 'إغلاق الملف المعلّق يحرر ذهنك لبقية الأسبوع',
   },
   {
     id: 'g2',
-    title: 'سداد دفعة البطاقة الائتمانية قبل تاريخ الاستحقاق لتجنب الرسوم',
+    title: 'ترتيب التزامات الشهر الأساسية وتخصيص سقف مريح للمصروفات اليومية',
     quadrant: 'q1_urgent_important',
     timeframe: 'weekly',
     areaId: 'financial',
     completed: true,
     source: 'advisor',
     advisorName: 'أ. كمال المالي',
+    note: 'وضوح المصروفات المبكر يمنع ضغط نهاية الشهر',
   },
   {
     id: 'g3',
-    title: 'إجراء الفحص الدوري الشامل وتحاليل الدم للضغط والسكر',
+    title: 'حجز موعد الفحص الطبي الدوري والاطمئنان على مؤشرات صحتك الأساسية',
     quadrant: 'q1_urgent_important',
     timeframe: 'monthly',
     areaId: 'health',
     completed: false,
     source: 'user',
+    note: 'الاطمئنان الوقائي يعطيك راحة بال حقيقية',
   },
 
   // 2. مهم وغير عاجل (جدول له - سر النجاح والتوازن)
@@ -128,32 +132,35 @@ export const INITIAL_EISENHOWER_GOALS: EisenhowerGoalItem[] = [
   // 3. غير مهم وعاجل (فوّضه أو قلل منه)
   {
     id: 'g9',
-    title: 'الرد الفوري على رسائل مجموعات الواتساب غير الطارئة طوال اليوم',
+    title: 'تأجيل الرد على الرسائل الجماعية غير الطارئة إلى فترتين محددتين في اليوم',
     quadrant: 'q3_urgent_not_important',
     timeframe: 'daily',
     areaId: 'social',
     completed: false,
     source: 'advisor',
     advisorName: 'أ. سامي الاجتماعي',
+    note: 'يحمي صفاء ذهنك دون قطع تواصلك مع الآخرين',
   },
   {
     id: 'g10',
-    title: 'شراء المستلزمات المنزلية الروتينية (تفويض مندوب التوصيل)',
+    title: 'تجميع المهام المنزلية المتفرقة وتقسيمها أو طلب مساعدة الأسرة فيها',
     quadrant: 'q3_urgent_not_important',
     timeframe: 'weekly',
     areaId: 'family',
     completed: true,
     source: 'user',
+    note: 'مشاركة المسؤولية تمنحك وقتاً أوفر للجلسات العائلية',
   },
   {
     id: 'g11',
-    title: 'حضور اجتماعات التنسيق الروتينية التي يمكن تلخيصها ببريد إلكتروني',
+    title: 'الاعتذار بلباقة عن اللقاءات أو الالتزامات الثانوية التي تستهلك وقتك بلا أثر',
     quadrant: 'q3_urgent_not_important',
     timeframe: 'weekly',
     areaId: 'career',
     completed: false,
     source: 'advisor',
     advisorName: 'م. طارق المهني',
+    note: 'استبدل الحضور غير الضروري برسالة متابعة مختصرة',
   },
 
   // 4. غير مهم وغير عاجل (تخلص منه - مصائد التشتت)

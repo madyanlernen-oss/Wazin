@@ -37,7 +37,7 @@ export const EisenhowerQuickFocusBar: React.FC<EisenhowerQuickFocusBarProps> = (
   return (
     <section
       aria-label="إضافة تركيز يدوي سريع"
-      className="bg-white dark:bg-[#112028] border-2 border-teal-500/30 dark:border-cyan-800/60 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4 transition-colors"
+      className="bg-white dark:bg-[#112028] border border-teal-500/25 dark:border-cyan-800/50 rounded-3xl p-5 sm:p-6 shadow-2xs space-y-4 transition-colors"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80">
         <div className="flex items-center gap-3">
@@ -47,11 +47,8 @@ export const EisenhowerQuickFocusBar: React.FC<EisenhowerQuickFocusBarProps> = (
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-0.5">
               <h3 className="text-sm sm:text-base font-black text-[#0F172A] dark:text-white">
-                تركيزي وأولوياتي اليدوية
+                أولوية جديدة بخطواتك الخاصة
               </h3>
-              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/70 text-[#0B6E72] dark:text-cyan-300 border border-teal-200/80 dark:border-cyan-800/50">
-                إضافة يدوية عادية ✍️
-              </span>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                 النطاق:{' '}
                 {activeTimeframe === 'daily'
@@ -63,8 +60,8 @@ export const EisenhowerQuickFocusBar: React.FC<EisenhowerQuickFocusBarProps> = (
                   : 'سنوي'}
               </span>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              أضف أي مهمة، هدف، أو عادة ترغب بالتركيز عليها مباشرة بأسلوبك الخاص دون وساطة الذكاء الاصطناعي.
+            <p className="text-xs text-slate-500 dark:text-slate-300">
+              دوّن أي هدف أو عادة تشعر أنها تمنح يومك اتزاناً حقيقياً وضعها مباشرة في المربع الأنسب لك.
             </p>
           </div>
         </div>

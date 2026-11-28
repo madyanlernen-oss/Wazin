@@ -17,6 +17,8 @@ interface EisenhowerTaskModalProps {
   editingSuggestion: EisenhowerSuggestionItem | null;
   newTitle: string;
   onChangeNewTitle: (val: string) => void;
+  newNote: string;
+  onChangeNewNote: (val: string) => void;
   newQuadrant: EisenhowerQuadrant;
   onChangeNewQuadrant: (val: EisenhowerQuadrant) => void;
   activeTimeframe: GoalTimeframe;
@@ -28,9 +30,9 @@ interface EisenhowerTaskModalProps {
   onCancelDelete: () => void;
   onConfirmDelete: () => void;
 
-  showResetGoalsConfirm: boolean;
-  onCancelReset: () => void;
-  onConfirmReset: () => void;
+  showSampleConfirmModal: boolean;
+  onCancelSampleLoad: () => void;
+  onConfirmSampleLoad: () => void;
 
   notificationToast: { message: string; type: 'success' | 'info' } | null;
 }
@@ -43,6 +45,8 @@ export const EisenhowerTaskModal: React.FC<EisenhowerTaskModalProps> = ({
   editingSuggestion,
   newTitle,
   onChangeNewTitle,
+  newNote,
+  onChangeNewNote,
   newQuadrant,
   onChangeNewQuadrant,
   activeTimeframe,
@@ -52,9 +56,9 @@ export const EisenhowerTaskModal: React.FC<EisenhowerTaskModalProps> = ({
   goalToDelete,
   onCancelDelete,
   onConfirmDelete,
-  showResetGoalsConfirm,
-  onCancelReset,
-  onConfirmReset,
+  showSampleConfirmModal,
+  onCancelSampleLoad,
+  onConfirmSampleLoad,
   notificationToast,
 }) => {
   return (
@@ -111,6 +115,20 @@ export const EisenhowerTaskModal: React.FC<EisenhowerTaskModalProps> = ({
                   className="w-full bg-slate-50 dark:bg-[#102033] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2.5 text-xs sm:text-sm text-[#0F172A] dark:text-white placeholder-[#64748B] dark:placeholder-slate-400 focus:outline-none focus:border-[#0B6E72] dark:focus:border-cyan-400"
                   dir="rtl"
                   autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#0F172A] dark:text-white mb-1">
+                  ملاحظة شخصية أو سبب مرتبط بجلستك (اختياري):
+                </label>
+                <input
+                  type="text"
+                  value={newNote}
+                  onChange={(e) => onChangeNewNote(e.target.value)}
+                  placeholder="مثال: لتخفيف الإرهاق المسائي واستعادة التركيز..."
+                  className="w-full bg-slate-50 dark:bg-[#102033] border border-slate-200 dark:border-slate-700 rounded-xl px-4 py-2 text-xs text-[#0F172A] dark:text-white placeholder-[#64748B] dark:placeholder-slate-400 focus:outline-none focus:border-[#0B6E72] dark:focus:border-cyan-400"
+                  dir="rtl"
                 />
               </div>
 
@@ -238,8 +256,8 @@ export const EisenhowerTaskModal: React.FC<EisenhowerTaskModalProps> = ({
         </div>
       )}
 
-      {/* Confirmation Modal: Reset All Goals to Defaults */}
-      {showResetGoalsConfirm && (
+      {/* Confirmation Modal: Load Sample Tasks */}
+      {showSampleConfirmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn">
           <div className="bg-white dark:bg-[#0c1827] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-7 max-w-md w-full shadow-2xl relative text-right space-y-4">
             <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400">
@@ -247,28 +265,28 @@ export const EisenhowerTaskModal: React.FC<EisenhowerTaskModalProps> = ({
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <h3 className="text-base font-black text-[#0F172A] dark:text-white">
-                تأكيد إعادة تعيين الأهداف
+                تحميل أمثلة استرشادية للمصفوفة
               </h3>
             </div>
 
             <p className="text-xs text-[#334155] dark:text-slate-300 leading-relaxed">
-              هل أنت متأكد من رغبتك في استعادة قائمة الأهداف النموذجية الأولية؟ سيتم استبدال أي أهداف مخصصة قمت بإضافتها بالأهداف النموذجية المتوازنة.
+              هل ترغب في إضافة أمثلة استرشادية متوازنة عبر المربعات الأربعة؟ ستبقى أهدافك الحالية محفوظة دون حذف، ويمكنك حذف أي مثال لاحقاً في أي وقت.
             </p>
 
             <div className="pt-2 flex items-center justify-end gap-2.5">
               <button
                 type="button"
-                onClick={onCancelReset}
+                onClick={onCancelSampleLoad}
                 className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#64748B] dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors"
               >
                 إلغاء
               </button>
               <button
                 type="button"
-                onClick={onConfirmReset}
+                onClick={onConfirmSampleLoad}
                 className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs cursor-pointer transition-colors"
               >
-                نعم، استعد الأهداف الافتراضية
+                نعم، أضف الأمثلة الاسترشادية
               </button>
             </div>
           </div>

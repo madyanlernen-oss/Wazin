@@ -39,31 +39,26 @@ export const EisenhowerSuggestionsSection: React.FC<EisenhowerSuggestionsSection
   return (
     <section
       aria-label="اقتراحات الأهداف والخطط الذكية"
-      className="bg-gradient-to-br from-teal-50/70 via-white to-emerald-50/50 dark:from-[#0B1E26] dark:via-[#112028] dark:to-[#0D242D] border-2 border-[#0B6E72]/20 dark:border-cyan-800/40 rounded-3xl p-5 sm:p-7 shadow-xs transition-all duration-300 space-y-4"
+      className="bg-gradient-to-br from-teal-50/60 via-white to-emerald-50/40 dark:from-[#0B1E26] dark:via-[#112028] dark:to-[#0D242D] border border-[#0B6E72]/20 dark:border-cyan-800/45 rounded-3xl p-5 sm:p-6 shadow-2xs transition-all duration-300 space-y-4"
     >
       {/* Top Header of Suggestions Box */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-teal-100/80 dark:border-cyan-900/40">
         <div className="flex items-start sm:items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#0B6E72]/15 dark:bg-cyan-950/70 text-[#0B6E72] dark:text-cyan-300 border border-[#0B6E72]/25 dark:border-cyan-800/50 flex items-center justify-center flex-shrink-0 shadow-2xs">
+          <div className="w-10 h-10 rounded-2xl bg-[#0B6E72]/15 dark:bg-cyan-950/70 text-[#0B6E72] dark:text-cyan-300 border border-[#0B6E72]/25 dark:border-cyan-800/50 flex items-center justify-center flex-shrink-0 shadow-2xs">
             <Sparkles className="w-5 h-5 text-amber-500 dark:text-amber-400" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0B6E72]/10 dark:bg-cyan-950/80 text-[#0B6E72] dark:text-cyan-300 text-[11px] font-black border border-[#0B6E72]/20 dark:border-cyan-800/60">
                 <BrainCircuit className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
-                وكيل أهدافي 11 (اقتراح الخطط والأولويات الذكية)
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 text-[10px] font-bold border border-amber-200/80 dark:border-amber-800/50">
-                ⚡ مستخلصة من وكيل 9 (م. معتز) ووكيل 10 (د. هاني)
+                <span>توصيات مستخلصة من جلساتك</span>
               </span>
             </div>
             <h3 className="text-base sm:text-lg font-black text-[#0F172A] dark:text-white">
-              اقتراحات الأهداف والخطط الذكية
+              مقترحات مخصّصة لرفع توازنك
             </h3>
             <p className="text-xs text-[#475569] dark:text-slate-300 mt-0.5 leading-relaxed">
-              خطط عملية مستخلصة من تشخيص منظومة حياتك وعلاج عنق الزجاجة (م. معتز) وأولويات المربع الثاني (د. هاني). يمكنك{' '}
-              <strong className="text-[#0B6E72] dark:text-cyan-400">طرحها مباشرة في مصفوفتك</strong> أو{' '}
-              <strong className="text-[#0B6E72] dark:text-cyan-400">تعديلها وملؤها يدوياً</strong>.
+              خطوات لطيفة وعملية مبنية على تشخيص عنق الزجاجة وتقييمك الحالي؛ اعتمد ما يناسبك منها مباشرة أو عدّلها على طريقتك.
             </p>
           </div>
         </div>

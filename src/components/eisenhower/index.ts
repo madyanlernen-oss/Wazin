@@ -5,3 +5,5 @@ export { EisenhowerSuggestionsSection } from './EisenhowerSuggestionsSection';
 export { EisenhowerGoalCard } from './EisenhowerGoalCard';
 export { EisenhowerQuadrantCard } from './EisenhowerQuadrantCard';
 export { EisenhowerTaskModal } from './EisenhowerTaskModal';
+export { EisenhowerFilterBar } from './EisenhowerFilterBar';
+export type { EisenhowerStatusFilter, EisenhowerSourceFilter } from './EisenhowerFilterBar';
