@@ -756,313 +756,123 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
         }}
       />
 
-      {/* The 4 Eisenhower Quadrants Grid (Strict 2x2 Natural Arabic RTL Flow) */}
+      {/* The 4 Eisenhower Quadrants Grid (Strict 2x2 Natural Arabic RTL Flow: Q1 & Q2 top row, Q3 & Q4 bottom row) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5" dir="rtl">
-        {/* Quadrant 1: مهم وعاجل (أعلى اليمين • نفّذ الآن) */}
-        <EisenhowerQuadrantCard
-          quadrant="q1_urgent_important"
-          title="مهم وعاجل"
-          subtitle="أمور حيوية أو مواعيد قريبة تحتاج معالجة مباشرة لإغلاق الضغط العاجل."
-          badge={
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-black mb-1 border border-rose-200 dark:border-rose-800/60">
-              <span>المربع 1</span>
-              <span>•</span>
-              <span>نفّذ الآن</span>
-            </div>
-          }
-          themeColor="rose"
-          goals={q1Goals}
-          quadrantStats={matrixStats.byQuadrant.q1_urgent_important}
-          scores={scores}
-          inlineInputValue={inlineInputs.q1_urgent_important}
-          placeholderText="+ أضف أولوية عاجلة تحتاج حسمها الآن..."
-          emptyText="لا توجد مهام عاجلة حالياً — مساحة هادئة ومستقرة"
-          onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q1_urgent_important: val }))}
-          onSubmitInlineInput={() => handleInlineAddGoal('q1_urgent_important')}
-          isDropTarget={dragOverQuadrant === 'q1_urgent_important'}
-          isAnyDragging={Boolean(draggedGoalId)}
-          draggedGoalId={draggedGoalId}
-          onDragOver={(e) => handleDragOverQuadrant(e, 'q1_urgent_important')}
-          onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q1_urgent_important')}
-          onDragEnd={handleDragEnd}
-          onDrop={handleDrop}
-          onToggleGoal={handleToggleGoal}
-          onToggleFocus={handleToggleFocusGoal}
-          onMoveQuadrant={handleMoveQuadrant}
-          onStartEditGoal={handleStartEditGoal}
-          onRequestDeleteGoal={(g) => setGoalToDelete(g)}
-          onDragStart={handleDragStart}
-        />
-        <div onClickCapture={() => setFocusedQuadrant('q1_urgent_important')}>
-          <EisenhowerQuadrantCard
-            quadrant="q1_urgent_important"
-            title="مهم وعاجل"
-            subtitle="أمور حيوية أو مواعيد قريبة تحتاج معالجة مباشرة لإغلاق الضغط العاجل."
-            badge={
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-black mb-1 border border-rose-200 dark:border-rose-800/60">
-                <span>المربع 1</span>
-                <span>•</span>
-                <span>نفّذ الآن</span>
-              </div>
-            }
-            themeColor="rose"
-            goals={q1Goals}
-            quadrantStats={matrixStats.byQuadrant.q1_urgent_important}
-            scores={scores}
-            inlineInputValue={inlineInputs.q1_urgent_important}
-            placeholderText="+ أضف أولوية عاجلة تحتاج حسمها الآن..."
-            emptyText="لا توجد مهام عاجلة حالياً — مساحة هادئة ومستقرة"
-            onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q1_urgent_important: val }))}
-            onSubmitInlineInput={() => handleInlineAddGoal('q1_urgent_important')}
-            isDropTarget={dragOverQuadrant === 'q1_urgent_important'}
-            isAnyDragging={Boolean(draggedGoalId)}
-            draggedGoalId={draggedGoalId}
-            onDragOver={(e) => handleDragOverQuadrant(e, 'q1_urgent_important')}
-            onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q1_urgent_important')}
-            onDragEnd={handleDragEnd}
-            onDrop={handleDrop}
-            onToggleGoal={handleToggleGoal}
-            onToggleFocus={handleToggleFocusGoal}
-            onMoveQuadrant={(id, targetQ) => {
-              setFocusedQuadrant(targetQ);
-              handleMoveQuadrant(id, targetQ);
-            }}
-            onStartEditGoal={handleStartEditGoal}
-            onRequestDeleteGoal={(g) => setGoalToDelete(g)}
-            onDragStart={handleDragStart}
-          />
-        </div>
+        {(
+          [
+            {
+              id: 'q1_urgent_important' as EisenhowerQuadrant,
+              title: 'مهم وعاجل',
+              subtitle: 'أمور حيوية أو مواعيد قريبة تحتاج معالجة مباشرة لإغلاق الضغط العاجل.',
+              badgeLabel: 'المربع 1',
+              badgeAction: 'نفّذ الآن',
+              themeColor: 'rose' as const,
+              goals: q1Goals,
+              placeholder: '+ أضف أولوية عاجلة تحتاج حسمها الآن...',
+              emptyText: 'لا توجد مهام عاجلة حالياً — مساحة هادئة ومستقرة',
+              isHighlightedCore: false,
+            },
+            {
+              id: 'q2_important_not_urgent' as EisenhowerQuadrant,
+              title: 'مهم وغير عاجل',
+              subtitle: 'العادات الوقائية، تطوير ذاتك، صحتك، ودفء علاقاتك دون استعجال مضغوط.',
+              badgeLabel: 'المربع 2',
+              badgeAction: 'وقود التوازن',
+              themeColor: 'emerald' as const,
+              goals: q2Goals,
+              placeholder: '+ أضف عادة أو خطوة هادئة لوقود التوازن...',
+              emptyText: 'أضف هنا العادات والأهداف التي تبني توازنك بهدوء واستمرارية',
+              isHighlightedCore: true,
+              highlightNote:
+                'وقود التوازن — خطوات هادئة ومقصودة تصنع فارقاً حقيقياً وتمنع أزمات الغد.',
+            },
+            {
+              id: 'q3_urgent_not_important' as EisenhowerQuadrant,
+              title: 'غير مهم وعاجل',
+              subtitle: 'مقاطعات يومية وطلبات سريعة يمكن تفويضها أو تحديد وقت مختصر لها.',
+              badgeLabel: 'المربع 3',
+              badgeAction: 'فوّضه أو نظّمه',
+              themeColor: 'amber' as const,
+              goals: q3Goals,
+              placeholder: '+ أضف مقاطعة أو التزاماً يمكن تفويضه...',
+              emptyText: 'ضَع هنا المقاطعات التي تسرق وقتك دون أن تخدم أهدافك الجوهرية',
+              isHighlightedCore: false,
+            },
+            {
+              id: 'q4_not_urgent_not_important' as EisenhowerQuadrant,
+              title: 'غير مهم وغير عاجل',
+              subtitle: 'مشتتات وعادات تستنزف طاقتك الذهنية ويمكن تقليصها برفق ووعي.',
+              badgeLabel: 'المربع 4',
+              badgeAction: 'قلّله أو اتركه',
+              themeColor: 'slate' as const,
+              goals: q4Goals,
+              placeholder: '+ أضف مشتتاً ترغب بتقليصه من يومك...',
+              emptyText: 'ضَع هنا أي مشتت رقمي أو عادة مستنزفة تنوي التخلص منها تدريجياً',
+              isHighlightedCore: false,
+            },
+          ] as const
+        ).map((q) => {
+          const badgeClass = {
+            rose: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800/60',
+            emerald:
+              'bg-emerald-500/15 dark:bg-emerald-950/75 text-emerald-800 dark:text-emerald-200 border-emerald-400/50 dark:border-emerald-700/70',
+            amber:
+              'bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800/60',
+            slate:
+              'bg-slate-100 dark:bg-slate-900/80 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800',
+          }[q.themeColor];
 
-        {/* Quadrant 2: مهم وغير عاجل (أعلى اليسار • وقود التوازن) */}
-        <EisenhowerQuadrantCard
-          quadrant="q2_important_not_urgent"
-          title="مهم وغير عاجل"
-          subtitle="العادات الوقائية، تطوير ذاتك، صحتك، ودفء علاقاتك دون استعجال مضغوط."
-          isHighlightedCore
-          highlightNote="وقود التوازن — خطوات هادئة ومقصودة تصنع فارقاً حقيقياً وتمنع أزمات الغد."
-          badge={
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 dark:bg-emerald-950/75 text-emerald-800 dark:text-emerald-200 text-[11px] font-black mb-1 border border-emerald-400/50 dark:border-emerald-700/70">
-              <Sparkles className="w-3 h-3 text-amber-500 dark:text-amber-400" />
-              <span>المربع 2</span>
-              <span>•</span>
-              <span>وقود التوازن</span>
+          return (
+            <div key={q.id} onClickCapture={() => setFocusedQuadrant(q.id)} className="flex flex-col">
+              <EisenhowerQuadrantCard
+                quadrant={q.id}
+                title={q.title}
+                subtitle={q.subtitle}
+                isHighlightedCore={q.isHighlightedCore}
+                highlightNote={'highlightNote' in q ? q.highlightNote : undefined}
+                badge={
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-black mb-1 border ${badgeClass}`}
+                  >
+                    {q.isHighlightedCore && (
+                      <Sparkles className="w-3 h-3 text-amber-500 dark:text-amber-400" />
+                    )}
+                    <span>{q.badgeLabel}</span>
+                    <span>•</span>
+                    <span>{q.badgeAction}</span>
+                  </div>
+                }
+                themeColor={q.themeColor}
+                goals={q.goals}
+                quadrantStats={matrixStats.byQuadrant[q.id]}
+                scores={scores}
+                inlineInputValue={inlineInputs[q.id]}
+                placeholderText={q.placeholder}
+                emptyText={q.emptyText}
+                onChangeInlineInput={(val) =>
+                  setInlineInputs((prev) => ({ ...prev, [q.id]: val }))
+                }
+                onSubmitInlineInput={() => handleInlineAddGoal(q.id)}
+                isDropTarget={dragOverQuadrant === q.id}
+                isAnyDragging={Boolean(draggedGoalId)}
+                draggedGoalId={draggedGoalId}
+                onDragOver={(e) => handleDragOverQuadrant(e, q.id)}
+                onDragLeave={(e) => handleDragLeaveQuadrant(e, q.id)}
+                onDragEnd={handleDragEnd}
+                onDrop={handleDrop}
+                onToggleGoal={handleToggleGoal}
+                onToggleFocus={handleToggleFocusGoal}
+                onMoveQuadrant={(id, targetQ) => {
+                  setFocusedQuadrant(targetQ);
+                  handleMoveQuadrant(id, targetQ);
+                }}
+                onStartEditGoal={handleStartEditGoal}
+                onRequestDeleteGoal={(g) => setGoalToDelete(g)}
+                onDragStart={handleDragStart}
+              />
             </div>
-          }
-          themeColor="emerald"
-          goals={q2Goals}
-          quadrantStats={matrixStats.byQuadrant.q2_important_not_urgent}
-          scores={scores}
-          inlineInputValue={inlineInputs.q2_important_not_urgent}
-          placeholderText="+ أضف عادة أو خطوة هادئة لوقود التوازن..."
-          emptyText="أضف هنا العادات والأهداف التي تبني توازنك بهدوء واستمرارية"
-          onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q2_important_not_urgent: val }))}
-          onSubmitInlineInput={() => handleInlineAddGoal('q2_important_not_urgent')}
-          isDropTarget={dragOverQuadrant === 'q2_important_not_urgent'}
-          isAnyDragging={Boolean(draggedGoalId)}
-          draggedGoalId={draggedGoalId}
-          onDragOver={(e) => handleDragOverQuadrant(e, 'q2_important_not_urgent')}
-          onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q2_important_not_urgent')}
-          onDragEnd={handleDragEnd}
-          onDrop={handleDrop}
-          onToggleGoal={handleToggleGoal}
-          onToggleFocus={handleToggleFocusGoal}
-          onMoveQuadrant={handleMoveQuadrant}
-          onStartEditGoal={handleStartEditGoal}
-          onRequestDeleteGoal={(g) => setGoalToDelete(g)}
-          onDragStart={handleDragStart}
-        />
-        <div onClickCapture={() => setFocusedQuadrant('q2_important_not_urgent')}>
-          <EisenhowerQuadrantCard
-            quadrant="q2_important_not_urgent"
-            title="مهم وغير عاجل"
-            subtitle="العادات الوقائية، تطوير ذاتك، صحتك، ودفء علاقاتك دون استعجال مضغوط."
-            isHighlightedCore
-            highlightNote="وقود التوازن — خطوات هادئة ومقصودة تصنع فارقاً حقيقياً وتمنع أزمات الغد."
-            badge={
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 dark:bg-emerald-950/75 text-emerald-800 dark:text-emerald-200 text-[11px] font-black mb-1 border border-emerald-400/50 dark:border-emerald-700/70">
-                <Sparkles className="w-3 h-3 text-amber-500 dark:text-amber-400" />
-                <span>المربع 2</span>
-                <span>•</span>
-                <span>وقود التوازن</span>
-              </div>
-            }
-            themeColor="emerald"
-            goals={q2Goals}
-            quadrantStats={matrixStats.byQuadrant.q2_important_not_urgent}
-            scores={scores}
-            inlineInputValue={inlineInputs.q2_important_not_urgent}
-            placeholderText="+ أضف عادة أو خطوة هادئة لوقود التوازن..."
-            emptyText="أضف هنا العادات والأهداف التي تبني توازنك بهدوء واستمرارية"
-            onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q2_important_not_urgent: val }))}
-            onSubmitInlineInput={() => handleInlineAddGoal('q2_important_not_urgent')}
-            isDropTarget={dragOverQuadrant === 'q2_important_not_urgent'}
-            isAnyDragging={Boolean(draggedGoalId)}
-            draggedGoalId={draggedGoalId}
-            onDragOver={(e) => handleDragOverQuadrant(e, 'q2_important_not_urgent')}
-            onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q2_important_not_urgent')}
-            onDragEnd={handleDragEnd}
-            onDrop={handleDrop}
-            onToggleGoal={handleToggleGoal}
-            onToggleFocus={handleToggleFocusGoal}
-            onMoveQuadrant={(id, targetQ) => {
-              setFocusedQuadrant(targetQ);
-              handleMoveQuadrant(id, targetQ);
-            }}
-            onStartEditGoal={handleStartEditGoal}
-            onRequestDeleteGoal={(g) => setGoalToDelete(g)}
-            onDragStart={handleDragStart}
-          />
-        </div>
-
-        {/* Quadrant 3: غير مهم وعاجل (أسفل اليمين • فوّضه أو قلّله) */}
-        <EisenhowerQuadrantCard
-          quadrant="q3_urgent_not_important"
-          title="غير مهم وعاجل"
-          subtitle="مقاطعات يومية وطلبات سريعة يمكن تفويضها أو تحديد وقت مختصر لها."
-          badge={
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-black mb-1 border border-amber-200 dark:border-amber-800/60">
-              <span>المربع 3</span>
-              <span>•</span>
-              <span>فوّضه أو نظّمه</span>
-            </div>
-          }
-          themeColor="amber"
-          goals={q3Goals}
-          quadrantStats={matrixStats.byQuadrant.q3_urgent_not_important}
-          scores={scores}
-          inlineInputValue={inlineInputs.q3_urgent_not_important}
-          placeholderText="+ أضف مقاطعة أو التزاماً يمكن تفويضه..."
-          emptyText="ضَع هنا المقاطعات التي تسرق وقتك دون أن تخدم أهدافك الجوهرية"
-          onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q3_urgent_not_important: val }))}
-          onSubmitInlineInput={() => handleInlineAddGoal('q3_urgent_not_important')}
-          isDropTarget={dragOverQuadrant === 'q3_urgent_not_important'}
-          isAnyDragging={Boolean(draggedGoalId)}
-          draggedGoalId={draggedGoalId}
-          onDragOver={(e) => handleDragOverQuadrant(e, 'q3_urgent_not_important')}
-          onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q3_urgent_not_important')}
-          onDragEnd={handleDragEnd}
-          onDrop={handleDrop}
-          onToggleGoal={handleToggleGoal}
-          onToggleFocus={handleToggleFocusGoal}
-          onMoveQuadrant={handleMoveQuadrant}
-          onStartEditGoal={handleStartEditGoal}
-          onRequestDeleteGoal={(g) => setGoalToDelete(g)}
-          onDragStart={handleDragStart}
-        />
-        <div onClickCapture={() => setFocusedQuadrant('q3_urgent_not_important')}>
-          <EisenhowerQuadrantCard
-            quadrant="q3_urgent_not_important"
-            title="غير مهم وعاجل"
-            subtitle="مقاطعات يومية وطلبات سريعة يمكن تفويضها أو تحديد وقت مختصر لها."
-            badge={
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-black mb-1 border border-amber-200 dark:border-amber-800/60">
-                <span>المربع 3</span>
-                <span>•</span>
-                <span>فوّضه أو نظّمه</span>
-              </div>
-            }
-            themeColor="amber"
-            goals={q3Goals}
-            quadrantStats={matrixStats.byQuadrant.q3_urgent_not_important}
-            scores={scores}
-            inlineInputValue={inlineInputs.q3_urgent_not_important}
-            placeholderText="+ أضف مقاطعة أو التزاماً يمكن تفويضه..."
-            emptyText="ضَع هنا المقاطعات التي تسرق وقتك دون أن تخدم أهدافك الجوهرية"
-            onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q3_urgent_not_important: val }))}
-            onSubmitInlineInput={() => handleInlineAddGoal('q3_urgent_not_important')}
-            isDropTarget={dragOverQuadrant === 'q3_urgent_not_important'}
-            isAnyDragging={Boolean(draggedGoalId)}
-            draggedGoalId={draggedGoalId}
-            onDragOver={(e) => handleDragOverQuadrant(e, 'q3_urgent_not_important')}
-            onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q3_urgent_not_important')}
-            onDragEnd={handleDragEnd}
-            onDrop={handleDrop}
-            onToggleGoal={handleToggleGoal}
-            onToggleFocus={handleToggleFocusGoal}
-            onMoveQuadrant={(id, targetQ) => {
-              setFocusedQuadrant(targetQ);
-              handleMoveQuadrant(id, targetQ);
-            }}
-            onStartEditGoal={handleStartEditGoal}
-            onRequestDeleteGoal={(g) => setGoalToDelete(g)}
-            onDragStart={handleDragStart}
-          />
-        </div>
-
-        {/* Quadrant 4: غير مهم وغير عاجل (أسفل اليسار • قلّله أو اتركه) */}
-        <EisenhowerQuadrantCard
-          quadrant="q4_not_urgent_not_important"
-          title="غير مهم وغير عاجل"
-          subtitle="مشتتات وعادات تستنزف طاقتك الذهنية ويمكن تقليصها برفق ووعي."
-          badge={
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-900/80 text-slate-700 dark:text-slate-300 text-[11px] font-black mb-1 border border-slate-200 dark:border-slate-800">
-              <span>المربع 4</span>
-              <span>•</span>
-              <span>قلّله أو اتركه</span>
-            </div>
-          }
-          themeColor="slate"
-          goals={q4Goals}
-          quadrantStats={matrixStats.byQuadrant.q4_not_urgent_not_important}
-          scores={scores}
-          inlineInputValue={inlineInputs.q4_not_urgent_not_important}
-          placeholderText="+ أضف مشتتاً ترغب بتقليصه من يومك..."
-          emptyText="ضَع هنا أي مشتت رقمي أو عادة مستنزفة تنوي التخلص منها تدريجياً"
-          onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q4_not_urgent_not_important: val }))}
-          onSubmitInlineInput={() => handleInlineAddGoal('q4_not_urgent_not_important')}
-          isDropTarget={dragOverQuadrant === 'q4_not_urgent_not_important'}
-          isAnyDragging={Boolean(draggedGoalId)}
-          draggedGoalId={draggedGoalId}
-          onDragOver={(e) => handleDragOverQuadrant(e, 'q4_not_urgent_not_important')}
-          onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q4_not_urgent_not_important')}
-          onDragEnd={handleDragEnd}
-          onDrop={handleDrop}
-          onToggleGoal={handleToggleGoal}
-          onToggleFocus={handleToggleFocusGoal}
-          onMoveQuadrant={handleMoveQuadrant}
-          onStartEditGoal={handleStartEditGoal}
-          onRequestDeleteGoal={(g) => setGoalToDelete(g)}
-          onDragStart={handleDragStart}
-        />
-        <div onClickCapture={() => setFocusedQuadrant('q4_not_urgent_not_important')}>
-          <EisenhowerQuadrantCard
-            quadrant="q4_not_urgent_not_important"
-            title="غير مهم وغير عاجل"
-            subtitle="مشتتات وعادات تستنزف طاقتك الذهنية ويمكن تقليصها برفق ووعي."
-            badge={
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-900/80 text-slate-700 dark:text-slate-300 text-[11px] font-black mb-1 border border-slate-200 dark:border-slate-800">
-                <span>المربع 4</span>
-                <span>•</span>
-                <span>قلّله أو اتركه</span>
-              </div>
-            }
-            themeColor="slate"
-            goals={q4Goals}
-            quadrantStats={matrixStats.byQuadrant.q4_not_urgent_not_important}
-            scores={scores}
-            inlineInputValue={inlineInputs.q4_not_urgent_not_important}
-            placeholderText="+ أضف مشتتاً ترغب بتقليصه من يومك..."
-            emptyText="ضَع هنا أي مشتت رقمي أو عادة مستنزفة تنوي التخلص منها تدريجياً"
-            onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q4_not_urgent_not_important: val }))}
-            onSubmitInlineInput={() => handleInlineAddGoal('q4_not_urgent_not_important')}
-            isDropTarget={dragOverQuadrant === 'q4_not_urgent_not_important'}
-            isAnyDragging={Boolean(draggedGoalId)}
-            draggedGoalId={draggedGoalId}
-            onDragOver={(e) => handleDragOverQuadrant(e, 'q4_not_urgent_not_important')}
-            onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q4_not_urgent_not_important')}
-            onDragEnd={handleDragEnd}
-            onDrop={handleDrop}
-            onToggleGoal={handleToggleGoal}
-            onToggleFocus={handleToggleFocusGoal}
-            onMoveQuadrant={(id, targetQ) => {
-              setFocusedQuadrant(targetQ);
-              handleMoveQuadrant(id, targetQ);
-            }}
-            onStartEditGoal={handleStartEditGoal}
-            onRequestDeleteGoal={(g) => setGoalToDelete(g)}
-            onDragStart={handleDragStart}
-          />
-        </div>
+          );
+        })}
       </div>
 
       {/* Modals & Dialogs */}
