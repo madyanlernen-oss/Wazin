@@ -54,6 +54,7 @@ interface EisenhowerMatrixScreenProps {
   onUpdateGoals?: (goals: EisenhowerGoalItem[]) => void;
   directorReport?: DirectorSummaryReport | null;
   scores?: Record<LifeAreaId, number>;
+  completedStations?: number;
   userProfile?: UserProfile | null;
   onNavigateToAssessment?: () => void;
   onNavigateToDirector?: () => void;
@@ -65,11 +66,17 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
   onUpdateGoals,
   directorReport,
   scores,
+  completedStations,
   userProfile,
   onNavigateToAssessment,
   onNavigateToDirector: _onNavigateToDirector,
   theme: _theme = 'light',
 }) => {
+  const hasEvaluatedAssessment =
+    completedStations !== undefined
+      ? completedStations > 0
+      : Boolean(directorReport || getLowestEvaluatedDomain(scores));
+
   const [goals, setGoals] = useState<EisenhowerGoalItem[]>(() => {
     if (propGoals && propGoals.length > 0) return propGoals;
     try {
@@ -81,7 +88,9 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
     } catch {
       // ignore
     }
-    return buildSessionGroundedInitialGoals(directorReport, scores, userProfile);
+    return hasEvaluatedAssessment
+      ? buildSessionGroundedInitialGoals(directorReport, scores, userProfile)
+      : [];
   });
 
   const [statusFilter, setStatusFilter] = useState<EisenhowerStatusFilter>('all');
@@ -109,14 +118,25 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
     }
   }, [activeTimeframe]);
 
-  // Sync propGoals when updated externally (e.g. from AI Advisors)
+  // Sync propGoals when updated externally or cleared on full reset
   React.useEffect(() => {
-    if (propGoals && propGoals.length > 0) {
-      setGoals(propGoals);
-      try {
-        localStorage.setItem('wazan_eisenhower_goals', JSON.stringify(propGoals));
-      } catch (e) {
-        // ignore
+    if (Array.isArray(propGoals)) {
+      if (propGoals.length > 0) {
+        setGoals(propGoals);
+        try {
+          localStorage.setItem('wazan_eisenhower_goals', JSON.stringify(propGoals));
+        } catch {
+          // ignore
+        }
+      } else {
+        try {
+          const stored = localStorage.getItem('wazan_eisenhower_goals');
+          if (!stored || stored === '[]') {
+            setGoals([]);
+          }
+        } catch {
+          setGoals([]);
+        }
       }
     }
   }, [propGoals]);
@@ -163,11 +183,15 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
     }, 3500);
   };
 
-  // Generate initial suggestions from Agent 9 & Agent 10 via Agent 11
+  // Generate initial suggestions only after at least one station is completed
   useEffect(() => {
+    if (!hasEvaluatedAssessment) {
+      setSuggestions([]);
+      return;
+    }
     const generated = generateAgent11Suggestions(directorReport, scores, goals);
     setSuggestions(generated.filter((s) => !dismissedSuggestionIds.has(s.id)));
-  }, [directorReport, scores]);
+  }, [directorReport, scores, hasEvaluatedAssessment]);
 
   // Direct addition of a suggestion to the matrix
   const handleAddSuggestionDirectly = (sug: EisenhowerSuggestionItem) => {
@@ -301,7 +325,11 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
     };
   }, []);
 
-  const triggerCalmCompletionReward = (quadrant: EisenhowerQuadrant, areaId: LifeAreaId) => {
+  const triggerCalmCompletionReward = (
+    quadrant: EisenhowerQuadrant,
+    areaId: LifeAreaId,
+    updatedGoalsList: EisenhowerGoalItem[]
+  ) => {
     const updatedPrefs: ReminderPreferences = {
       ...reminderPrefs,
       lastMatrixActivityAt: Date.now(),
@@ -316,15 +344,20 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
 
     if (!canToast) return;
 
+    const scopedStats = computeEisenhowerProgressStats(updatedGoalsList, activeTimeframe);
+    const qStats = scopedStats.byQuadrant[quadrant];
     const note = buildCompletionRewardNote({
       surface: 'eisenhower',
       quadrant,
       areaId,
+      quadrantCompleted: qStats.completed,
+      quadrantTotal: qStats.total,
     });
+    // Coalesce/replace cleanly so rapid consecutive toggles never stack or spam
     setRewardToast(note);
     maybeSendSoftBrowserNotification(note.title, note.message, updatedPrefs);
     if (rewardTimerRef.current) clearTimeout(rewardTimerRef.current);
-    rewardTimerRef.current = setTimeout(() => setRewardToast(null), 4200);
+    rewardTimerRef.current = setTimeout(() => setRewardToast(null), 4500);
   };
 
   const updateAllGoals = (updated: EisenhowerGoalItem[]) => {
@@ -345,7 +378,7 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
     if (target) {
       setFocusedQuadrant(target.quadrant);
       if (!target.completed) {
-        triggerCalmCompletionReward(target.quadrant, target.areaId);
+        triggerCalmCompletionReward(target.quadrant, target.areaId, updated);
       }
     }
   };
@@ -524,13 +557,13 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
       const updated = goals.map((g) =>
         g.id === editingGoal.id
           ? {
-              ...g,
-              title: newTitle.trim(),
-              note: newNote.trim() || undefined,
-              quadrant: newQuadrant,
-              timeframe: activeTimeframe,
-              areaId: newAreaId,
-            }
+            ...g,
+            title: newTitle.trim(),
+            note: newNote.trim() || undefined,
+            quadrant: newQuadrant,
+            timeframe: activeTimeframe,
+            areaId: newAreaId,
+          }
           : g
       );
       updateAllGoals(updated);
@@ -574,11 +607,9 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
   };
 
   // Unified scope, filtering, and synchronized progress statistics
+  // (statusFilter filters displayed cards without distorting completed / total percentages)
   const currentTimeframeGoals = goals.filter((g) => g.timeframe === activeTimeframe);
-  const filteredGoals = currentTimeframeGoals.filter((g) => {
-    if (statusFilter === 'active' && g.completed) return false;
-    if (statusFilter === 'completed' && !g.completed) return false;
-    if (statusFilter === 'focus' && (!g.isFocus || g.completed)) return false;
+  const statsScopedGoals = currentTimeframeGoals.filter((g) => {
     if (sourceFilter === 'advisor' && g.source !== 'advisor') return false;
     if (sourceFilter === 'user' && g.source !== 'user') return false;
     if (sourceFilter.startsWith('advisor:')) {
@@ -588,8 +619,14 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
     if (domainFilter !== 'all' && g.areaId !== domainFilter) return false;
     return true;
   });
+  const filteredGoals = statsScopedGoals.filter((g) => {
+    if (statusFilter === 'active' && g.completed) return false;
+    if (statusFilter === 'completed' && !g.completed) return false;
+    if (statusFilter === 'focus' && (!g.isFocus || g.completed)) return false;
+    return true;
+  });
 
-  const matrixStats = computeEisenhowerProgressStats(filteredGoals);
+  const matrixStats = computeEisenhowerProgressStats(statsScopedGoals);
   const q1Goals = filteredGoals.filter((g) => g.quadrant === 'q1_urgent_important');
   const q2Goals = filteredGoals.filter((g) => g.quadrant === 'q2_important_not_urgent');
   const q3Goals = filteredGoals.filter((g) => g.quadrant === 'q3_urgent_not_important');
@@ -644,9 +681,11 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
         onSubmit={handleQuickAddManualGoal}
       />
 
-      {/* Session-Grounded Suggestions Section */}
+      {/* Session-Grounded Suggestions Section (Gated until assessment has completed stations) */}
       <EisenhowerSuggestionsSection
         suggestions={suggestions}
+        isLocked={!hasEvaluatedAssessment}
+        onNavigateToAssessment={onNavigateToAssessment}
         isCollapsed={isSuggestionsCollapsed}
         isLoading={isLoadingSuggestions}
         onToggleCollapse={() => setIsSuggestionsCollapsed(!isSuggestionsCollapsed)}
@@ -720,6 +759,40 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
       {/* The 4 Eisenhower Quadrants Grid (Strict 2x2 Natural Arabic RTL Flow) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5" dir="rtl">
         {/* Quadrant 1: مهم وعاجل (أعلى اليمين • نفّذ الآن) */}
+        <EisenhowerQuadrantCard
+          quadrant="q1_urgent_important"
+          title="مهم وعاجل"
+          subtitle="أمور حيوية أو مواعيد قريبة تحتاج معالجة مباشرة لإغلاق الضغط العاجل."
+          badge={
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[11px] font-black mb-1 border border-rose-200 dark:border-rose-800/60">
+              <span>المربع 1</span>
+              <span>•</span>
+              <span>نفّذ الآن</span>
+            </div>
+          }
+          themeColor="rose"
+          goals={q1Goals}
+          quadrantStats={matrixStats.byQuadrant.q1_urgent_important}
+          scores={scores}
+          inlineInputValue={inlineInputs.q1_urgent_important}
+          placeholderText="+ أضف أولوية عاجلة تحتاج حسمها الآن..."
+          emptyText="لا توجد مهام عاجلة حالياً — مساحة هادئة ومستقرة"
+          onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q1_urgent_important: val }))}
+          onSubmitInlineInput={() => handleInlineAddGoal('q1_urgent_important')}
+          isDropTarget={dragOverQuadrant === 'q1_urgent_important'}
+          isAnyDragging={Boolean(draggedGoalId)}
+          draggedGoalId={draggedGoalId}
+          onDragOver={(e) => handleDragOverQuadrant(e, 'q1_urgent_important')}
+          onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q1_urgent_important')}
+          onDragEnd={handleDragEnd}
+          onDrop={handleDrop}
+          onToggleGoal={handleToggleGoal}
+          onToggleFocus={handleToggleFocusGoal}
+          onMoveQuadrant={handleMoveQuadrant}
+          onStartEditGoal={handleStartEditGoal}
+          onRequestDeleteGoal={(g) => setGoalToDelete(g)}
+          onDragStart={handleDragStart}
+        />
         <div onClickCapture={() => setFocusedQuadrant('q1_urgent_important')}>
           <EisenhowerQuadrantCard
             quadrant="q1_urgent_important"
@@ -761,6 +834,43 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
         </div>
 
         {/* Quadrant 2: مهم وغير عاجل (أعلى اليسار • وقود التوازن) */}
+        <EisenhowerQuadrantCard
+          quadrant="q2_important_not_urgent"
+          title="مهم وغير عاجل"
+          subtitle="العادات الوقائية، تطوير ذاتك، صحتك، ودفء علاقاتك دون استعجال مضغوط."
+          isHighlightedCore
+          highlightNote="وقود التوازن — خطوات هادئة ومقصودة تصنع فارقاً حقيقياً وتمنع أزمات الغد."
+          badge={
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 dark:bg-emerald-950/75 text-emerald-800 dark:text-emerald-200 text-[11px] font-black mb-1 border border-emerald-400/50 dark:border-emerald-700/70">
+              <Sparkles className="w-3 h-3 text-amber-500 dark:text-amber-400" />
+              <span>المربع 2</span>
+              <span>•</span>
+              <span>وقود التوازن</span>
+            </div>
+          }
+          themeColor="emerald"
+          goals={q2Goals}
+          quadrantStats={matrixStats.byQuadrant.q2_important_not_urgent}
+          scores={scores}
+          inlineInputValue={inlineInputs.q2_important_not_urgent}
+          placeholderText="+ أضف عادة أو خطوة هادئة لوقود التوازن..."
+          emptyText="أضف هنا العادات والأهداف التي تبني توازنك بهدوء واستمرارية"
+          onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q2_important_not_urgent: val }))}
+          onSubmitInlineInput={() => handleInlineAddGoal('q2_important_not_urgent')}
+          isDropTarget={dragOverQuadrant === 'q2_important_not_urgent'}
+          isAnyDragging={Boolean(draggedGoalId)}
+          draggedGoalId={draggedGoalId}
+          onDragOver={(e) => handleDragOverQuadrant(e, 'q2_important_not_urgent')}
+          onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q2_important_not_urgent')}
+          onDragEnd={handleDragEnd}
+          onDrop={handleDrop}
+          onToggleGoal={handleToggleGoal}
+          onToggleFocus={handleToggleFocusGoal}
+          onMoveQuadrant={handleMoveQuadrant}
+          onStartEditGoal={handleStartEditGoal}
+          onRequestDeleteGoal={(g) => setGoalToDelete(g)}
+          onDragStart={handleDragStart}
+        />
         <div onClickCapture={() => setFocusedQuadrant('q2_important_not_urgent')}>
           <EisenhowerQuadrantCard
             quadrant="q2_important_not_urgent"
@@ -805,6 +915,40 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
         </div>
 
         {/* Quadrant 3: غير مهم وعاجل (أسفل اليمين • فوّضه أو قلّله) */}
+        <EisenhowerQuadrantCard
+          quadrant="q3_urgent_not_important"
+          title="غير مهم وعاجل"
+          subtitle="مقاطعات يومية وطلبات سريعة يمكن تفويضها أو تحديد وقت مختصر لها."
+          badge={
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[11px] font-black mb-1 border border-amber-200 dark:border-amber-800/60">
+              <span>المربع 3</span>
+              <span>•</span>
+              <span>فوّضه أو نظّمه</span>
+            </div>
+          }
+          themeColor="amber"
+          goals={q3Goals}
+          quadrantStats={matrixStats.byQuadrant.q3_urgent_not_important}
+          scores={scores}
+          inlineInputValue={inlineInputs.q3_urgent_not_important}
+          placeholderText="+ أضف مقاطعة أو التزاماً يمكن تفويضه..."
+          emptyText="ضَع هنا المقاطعات التي تسرق وقتك دون أن تخدم أهدافك الجوهرية"
+          onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q3_urgent_not_important: val }))}
+          onSubmitInlineInput={() => handleInlineAddGoal('q3_urgent_not_important')}
+          isDropTarget={dragOverQuadrant === 'q3_urgent_not_important'}
+          isAnyDragging={Boolean(draggedGoalId)}
+          draggedGoalId={draggedGoalId}
+          onDragOver={(e) => handleDragOverQuadrant(e, 'q3_urgent_not_important')}
+          onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q3_urgent_not_important')}
+          onDragEnd={handleDragEnd}
+          onDrop={handleDrop}
+          onToggleGoal={handleToggleGoal}
+          onToggleFocus={handleToggleFocusGoal}
+          onMoveQuadrant={handleMoveQuadrant}
+          onStartEditGoal={handleStartEditGoal}
+          onRequestDeleteGoal={(g) => setGoalToDelete(g)}
+          onDragStart={handleDragStart}
+        />
         <div onClickCapture={() => setFocusedQuadrant('q3_urgent_not_important')}>
           <EisenhowerQuadrantCard
             quadrant="q3_urgent_not_important"
@@ -846,6 +990,40 @@ export const EisenhowerMatrixScreen: React.FC<EisenhowerMatrixScreenProps> = ({
         </div>
 
         {/* Quadrant 4: غير مهم وغير عاجل (أسفل اليسار • قلّله أو اتركه) */}
+        <EisenhowerQuadrantCard
+          quadrant="q4_not_urgent_not_important"
+          title="غير مهم وغير عاجل"
+          subtitle="مشتتات وعادات تستنزف طاقتك الذهنية ويمكن تقليصها برفق ووعي."
+          badge={
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-900/80 text-slate-700 dark:text-slate-300 text-[11px] font-black mb-1 border border-slate-200 dark:border-slate-800">
+              <span>المربع 4</span>
+              <span>•</span>
+              <span>قلّله أو اتركه</span>
+            </div>
+          }
+          themeColor="slate"
+          goals={q4Goals}
+          quadrantStats={matrixStats.byQuadrant.q4_not_urgent_not_important}
+          scores={scores}
+          inlineInputValue={inlineInputs.q4_not_urgent_not_important}
+          placeholderText="+ أضف مشتتاً ترغب بتقليصه من يومك..."
+          emptyText="ضَع هنا أي مشتت رقمي أو عادة مستنزفة تنوي التخلص منها تدريجياً"
+          onChangeInlineInput={(val) => setInlineInputs((prev) => ({ ...prev, q4_not_urgent_not_important: val }))}
+          onSubmitInlineInput={() => handleInlineAddGoal('q4_not_urgent_not_important')}
+          isDropTarget={dragOverQuadrant === 'q4_not_urgent_not_important'}
+          isAnyDragging={Boolean(draggedGoalId)}
+          draggedGoalId={draggedGoalId}
+          onDragOver={(e) => handleDragOverQuadrant(e, 'q4_not_urgent_not_important')}
+          onDragLeave={(e) => handleDragLeaveQuadrant(e, 'q4_not_urgent_not_important')}
+          onDragEnd={handleDragEnd}
+          onDrop={handleDrop}
+          onToggleGoal={handleToggleGoal}
+          onToggleFocus={handleToggleFocusGoal}
+          onMoveQuadrant={handleMoveQuadrant}
+          onStartEditGoal={handleStartEditGoal}
+          onRequestDeleteGoal={(g) => setGoalToDelete(g)}
+          onDragStart={handleDragStart}
+        />
         <div onClickCapture={() => setFocusedQuadrant('q4_not_urgent_not_important')}>
           <EisenhowerQuadrantCard
             quadrant="q4_not_urgent_not_important"

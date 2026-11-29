@@ -55,9 +55,12 @@ export interface EmpatheticPulseItem {
 }
 
 export interface CompletionRewardNote {
+  id?: string;
   title: string;
   message: string;
   xpDelta?: string;
+  progressDeltaLabel?: string;
+  domainId?: LifeAreaId;
   accent: 'emerald' | 'teal' | 'amber';
 }
 
@@ -424,71 +427,124 @@ export function buildEisenhowerDailyPulse(
 }
 
 /**
- * Generates an instant, non-robotic Completion Reward note highlighting meaningful life-balance impact.
+ * Generates an instant, non-robotic Completion Reward note highlighting meaningful life-balance impact
+ * and concrete progress deltas across the 30-Day Plan and Eisenhower Matrix.
  */
 export function buildCompletionRewardNote(context: {
   surface: 'thirty_day_plan' | 'eisenhower';
   quadrant?: EisenhowerQuadrant;
   areaId?: LifeAreaId;
   dayNumber?: number;
+  completedWeekNumber?: number;
   isFullDay?: boolean;
   xpDelta?: string;
+  progressDeltaPercent?: number;
+  overallPercent?: number;
+  quadrantCompleted?: number;
+  quadrantTotal?: number;
 }): CompletionRewardNote {
+  const noteId = `reward_${context.surface}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
   if (context.surface === 'eisenhower') {
     const q = context.quadrant || 'q2_important_not_urgent';
     const domainTitle = context.areaId ? getDomainArabicName(context.areaId) : '';
-    const suffix = domainTitle ? ` (${domainTitle})` : '';
+    const domainTag = domainTitle ? ` · ${domainTitle}` : '';
+    const qNameMap: Record<EisenhowerQuadrant, string> = {
+      q1_urgent_important: 'المربع الأول',
+      q2_important_not_urgent: 'المربع الثاني',
+      q3_urgent_not_important: 'المربع الثالث',
+      q4_not_urgent_not_important: 'المربع الرابع',
+    };
+    const progressDeltaLabel =
+      typeof context.quadrantCompleted === 'number' &&
+      typeof context.quadrantTotal === 'number' &&
+      context.quadrantTotal > 0
+        ? `تم إنجاز ${context.quadrantCompleted} من ${context.quadrantTotal} في ${qNameMap[q]}`
+        : undefined;
+
     switch (q) {
       case 'q2_important_not_urgent':
         return {
-          title: 'مكافأة الختام الفوري',
-          message: `خطوة هادئة في المربع الثاني تدعم توازنك على المدى الطويل${suffix}.`,
+          id: noteId,
+          title: `إنجاز في وقود التوازن${domainTag}`,
+          message: 'إنجاز نوعي في وقود التوازن — هذه الخطوة تصنع فرقاً حقيقياً في مستقبلك.',
+          progressDeltaLabel,
+          domainId: context.areaId,
           accent: 'emerald',
         };
       case 'q1_urgent_important':
         return {
-          title: 'حُسمت الأولوية بهدوء',
-          message: `أغلقت ملفاً عاجلاً بوضوح — تستحق الآن لحظة هدوء واستعادة أنفاسك${suffix}.`,
+          id: noteId,
+          title: `حسم هادئ للأولوية${domainTag}`,
+          message: 'أحسنت الحسم — أغلقت ضغطاً عاجلاً واستعدت مساحة لهدوئك.',
+          progressDeltaLabel,
+          domainId: context.areaId,
           accent: 'teal',
         };
       case 'q3_urgent_not_important':
-        return {
-          title: 'حماية ذكية لوقتك',
-          message: 'ترتيب أو تفويض هذه المهمة يوفّر طاقتك لما يهم حياتك حقاً.',
-          accent: 'amber',
-        };
       case 'q4_not_urgent_not_important':
         return {
-          title: 'مساحة صفاء جديدة',
-          message: 'تقليص المشتتات اليوم يهدئ ذهنك ويرفع حضورك لما تحبه.',
-          accent: 'teal',
+          id: noteId,
+          title: `حماية ذكية لوقتك وطاقتك${domainTag}`,
+          message: 'حماية ذكية لوقتك وطاقتك — مساحة أوسع لما يهمك حقاً.',
+          progressDeltaLabel,
+          domainId: context.areaId,
+          accent: 'amber',
         };
     }
   }
 
-  if (context.dayNumber && context.dayNumber >= 29) {
+  const domainName = context.areaId ? getDomainArabicName(context.areaId) : 'توازنك الشخصي';
+  const planDeltaLabel =
+    typeof context.progressDeltaPercent === 'number' && context.progressDeltaPercent > 0
+      ? `+${context.progressDeltaPercent}% في تقدم الخطة`
+      : typeof context.overallPercent === 'number'
+        ? `تقدّم الخطة: ${context.overallPercent}%`
+        : undefined;
+
+  if (context.completedWeekNumber && context.completedWeekNumber >= 1 && context.completedWeekNumber <= 4) {
     return {
-      title: 'مكافأة محطة الختام',
-      message: 'وقفتك للمراجعة والتأمل تثبّت أجمل ما بنيته طوال الثلاثين يوماً.',
+      id: noteId,
+      title: `اكتمال الأسبوع ${context.completedWeekNumber} بهدوء`,
+      message: 'أتممت أسبوعاً كاملاً من الوعي والالتزام الهادئ — فخورون باستمرارك.',
       xpDelta: context.xpDelta,
+      progressDeltaLabel: planDeltaLabel,
+      domainId: context.areaId,
       accent: 'emerald',
     };
   }
 
-  const domainName = context.areaId ? getDomainArabicName(context.areaId) : 'توازنك الشخصي';
+  if (context.dayNumber && context.dayNumber >= 29) {
+    return {
+      id: noteId,
+      title: 'مكافأة محطة الختام',
+      message: 'وقفتك للمراجعة والتأمل تثبّت أجمل ما بنيته طوال الثلاثين يوماً.',
+      xpDelta: context.xpDelta,
+      progressDeltaLabel: planDeltaLabel,
+      domainId: context.areaId,
+      accent: 'emerald',
+    };
+  }
+
   if (context.isFullDay) {
     return {
+      id: noteId,
       title: 'إغلاق يوم هادئ ومثمر',
-      message: `خطواتك اليوم صنعت أثراً حقيقياً في ${domainName} — يكفيك هذا القدر الجميل اليوم.`,
+      message: `خطوة هادئة وموفقة — أتممت مهام اليوم وأضفت لبنة راسخة لتوازنك في ${domainName}.`,
       xpDelta: context.xpDelta,
+      progressDeltaLabel: planDeltaLabel,
+      domainId: context.areaId,
       accent: 'emerald',
     };
   }
 
   return {
-    title: 'خطوة تُحسب لرصيدك الهادئ',
-    message: `خطوة واعية في ${domainName} تبني استقرارك بالتراكم الهادئ دون استعجال.`,
+    id: noteId,
+    title: 'خطوة هادئة وموفقة',
+    message: `خطوة هادئة وموفقة — أضفت اليوم لبنة جديدة لتوازنك في ${domainName}.`,
     xpDelta: context.xpDelta,
+    progressDeltaLabel: planDeltaLabel,
+    domainId: context.areaId,
     accent: 'teal',
   };
 }

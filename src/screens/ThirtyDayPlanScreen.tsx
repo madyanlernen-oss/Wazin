@@ -75,19 +75,30 @@ import {
 
 interface ThirtyDayPlanScreenProps {
   scores: Record<LifeAreaId, number>;
+  completedStations?: number;
   onNavigate: (screen: Screen) => void;
   theme?: 'light' | 'dark';
 }
 
 export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
   scores,
+  completedStations,
   onNavigate,
   theme = 'light',
 }) => {
   void theme;
 
-  // Load plan from storage and immediately sync with live scores to prevent any stale state
+  const hasEvaluatedStations =
+    completedStations !== undefined
+      ? completedStations > 0
+      : ALL_CANONICAL_DOMAINS.some((id) => {
+          const val = Number(scores?.[id]);
+          return Number.isFinite(val) && val > 0;
+        });
+
+  // Load plan from storage only when user has evaluated at least 1 station
   const [plan, setPlan] = useState<ThirtyDayPlanState | null>(() => {
+    if (!hasEvaluatedStations) return null;
     const stored = getStoredThirtyDayPlan();
     if (!stored) return null;
     return syncThirtyDayPlanWithScores(stored, scores).plan;
@@ -150,14 +161,20 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
     }
   };
 
-  // Keep plan focus domains & 30-day schedule synchronized whenever Life Wheel scores change
+  // Keep plan synchronized with live scores or cleared if reset back to 0/8
   useEffect(() => {
+    if (!hasEvaluatedStations) {
+      if (plan !== null) {
+        setPlan(null);
+      }
+      return;
+    }
     if (!plan) return;
     const { plan: syncedPlan, didUpdate } = syncThirtyDayPlanWithScores(plan, scores);
     if (didUpdate) {
       setPlan(syncedPlan);
     }
-  }, [scores, plan]);
+  }, [scores, plan, hasEvaluatedStations]);
 
   // Sync active week tab and clear draft custom task input when selected day changes
   useEffect(() => {
@@ -180,8 +197,9 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
   const completedCount = plan ? plan.days.filter((d) => d.isCompleted).length : 0;
   const progressPercent = plan ? Math.round((completedCount / plan.days.length) * 100) : 0;
 
-  // Handler: Generate new plan
+  // Handler: Generate new plan (gated strictly behind >= 1 evaluated station)
   const handleCreatePlan = () => {
+    if (!hasEvaluatedStations) return;
     const override =
       customFocusDomains && customFocusDomains.length === 3 ? customFocusDomains : undefined;
     const newPlan = generateThirtyDayPlan(scores, override);
@@ -333,6 +351,20 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
       }
     }
 
+    const updatedDays = plan.days.map((d) => {
+      if (d.dayNumber !== targetDayNum) return d;
+      return {
+        ...d,
+        dailyGoals: nextGoals,
+        customTasks: customList,
+        customTask: customList[0] || '',
+        selectedTask: primaryGoal.text,
+        isCustomSelected: Boolean(primaryGoal.isCustom),
+        isCompleted: allGoalsDone,
+        completedAt: allGoalsDone ? (d.completedAt || Date.now()) : undefined,
+      };
+    });
+
     if ((newlyCompletedDay || addedTasksDone > 0) && triggerCelebrationOnComplete) {
       if (newlyCompletedDay) {
         try {
@@ -345,6 +377,27 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
           // ignore
         }
       }
+
+      const prevGamification = computePlanGamificationStats(plan);
+      const nextGamification = computePlanGamificationStats({
+        ...plan,
+        days: updatedDays,
+      });
+      const progressDeltaPercent = Math.max(
+        0,
+        nextGamification.overallPercent - prevGamification.overallPercent
+      );
+
+      // Detect whether completing this task/day just finished an entire week (Weeks 1–4)
+      const prevWeekDays = plan.days.filter((d) => d.weekNumber === prevDay.weekNumber);
+      const nextWeekDays = updatedDays.filter((d) => d.weekNumber === prevDay.weekNumber);
+      const prevWeekStats = computeWeekTaskCompletionStats(prevWeekDays);
+      const nextWeekStats = computeWeekTaskCompletionStats(nextWeekDays);
+      const justCompletedFullWeek =
+        prevDay.weekNumber <= 4 &&
+        nextWeekDays.length > 0 &&
+        prevWeekStats.completedDays < prevWeekDays.length &&
+        nextWeekStats.completedDays === nextWeekDays.length;
 
       const gainedXp = newlyCompletedDay
         ? addedTasksDone * XP_PER_TASK + XP_DAY_BONUS
@@ -367,29 +420,19 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
           surface: 'thirty_day_plan',
           areaId: prevDay.domainId,
           dayNumber: targetDayNum,
+          completedWeekNumber: justCompletedFullWeek ? prevDay.weekNumber : undefined,
           isFullDay: newlyCompletedDay,
           xpDelta: `+${gainedXp} XP`,
+          progressDeltaPercent,
+          overallPercent: nextGamification.overallPercent,
         });
+        // Replace cleanly in-place so rapid consecutive completions never spam/stack
         setRewardToast(reward);
         maybeSendSoftBrowserNotification(reward.title, reward.message, updatedPrefs);
         if (rewardToastTimeoutRef.current) clearTimeout(rewardToastTimeoutRef.current);
-        rewardToastTimeoutRef.current = setTimeout(() => setRewardToast(null), 4000);
+        rewardToastTimeoutRef.current = setTimeout(() => setRewardToast(null), 4500);
       }
     }
-
-    const updatedDays = plan.days.map((d) => {
-      if (d.dayNumber !== targetDayNum) return d;
-      return {
-        ...d,
-        dailyGoals: nextGoals,
-        customTasks: customList,
-        customTask: customList[0] || '',
-        selectedTask: primaryGoal.text,
-        isCustomSelected: Boolean(primaryGoal.isCustom),
-        isCompleted: allGoalsDone,
-        completedAt: allGoalsDone ? (d.completedAt || Date.now()) : undefined,
-      };
-    });
 
     const nextCurrentDay = resolveActivePlanDayAndWeek({
       ...plan,
@@ -615,6 +658,78 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
 
   return (
     <div dir="rtl" className="min-h-screen bg-[#F4F8F7] dark:bg-[#071318] text-[#0F172A] dark:text-slate-100 p-4 sm:p-6 lg:p-8 space-y-5 sm:space-y-6 transition-colors duration-300">
+      {/* 0/8 Locked Empty State — never displays pre-populated tasks, Day 13, or demo XP before assessment */}
+      {!hasEvaluatedStations ? (
+        <div className="max-w-4xl mx-auto space-y-5">
+          <div className="bg-white dark:bg-[#0B161C] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 text-right">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black border border-slate-200 dark:border-slate-700">
+                  <CalendarDays className="w-3.5 h-3.5 text-[#0F6E6E] dark:text-cyan-400" />
+                  <span>خطة الـ 30 يوماً — بانتظار بدء التقييم (0 / 8)</span>
+                </span>
+                <h1 className="text-xl sm:text-2xl font-black text-[#0F172A] dark:text-white">
+                  تبدأ خطة الـ 30 يوماً من تقييمك الفعلي
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
+                  لم تُكمل أي محطة تقييم بعد. لا نولّد خطة جاهزة أو مهاماً مسبقة قبل معرفة درجاتك الواقعية — أكمل المحطة الأولى على الأقل لبناء خطتك تلقائياً.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 flex-shrink-0">
+                <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="px-3 py-1.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-mono font-black text-slate-600 dark:text-slate-300">
+                  0 XP
+                </span>
+                <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="px-3 py-1.5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs font-mono font-black text-slate-600 dark:text-slate-300">
+                  0 / 30 يوماً
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+              <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-[#071318] border border-slate-200/70 dark:border-slate-800">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">اليوم الحالي</span>
+                <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="text-lg font-mono font-black text-[#0F172A] dark:text-white mt-1 block">
+                  1 / 30
+                </span>
+              </div>
+              <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-[#071318] border border-slate-200/70 dark:border-slate-800">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">المهام المكتملة</span>
+                <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="text-lg font-mono font-black text-[#0F172A] dark:text-white mt-1 block">
+                  0 / 0 (0%)
+                </span>
+              </div>
+              <div className="p-4 rounded-2xl bg-slate-50/80 dark:bg-[#071318] border border-slate-200/70 dark:border-slate-800">
+                <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">السلسلة والنقاط</span>
+                <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="text-lg font-mono font-black text-[#0F172A] dark:text-white mt-1 block">
+                  0 XP • 0 يوم
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('onboarding')}
+                className="px-6 py-3.5 rounded-2xl bg-[#0F6E6E] hover:bg-[#0A4B4B] dark:bg-[#0891B2] dark:hover:bg-cyan-500 text-white font-black text-xs sm:text-sm shadow-md flex items-center gap-2 cursor-pointer transition-all"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>ابدأ تقييم الجوانب الآن (<span dir="ltr" style={{ unicodeBidi: 'isolate' }}>0 / 8</span>)</span>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard')}
+                className="px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs cursor-pointer transition-colors"
+              >
+                العودة للوحة التحكم
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+      <>
       {/* 1. Hero Banner (Setup View Only — keeps active plan clutter-free above the fold) */}
       {!plan && (
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#06383A] via-[#0A4B4B] to-[#052A2C] text-white p-6 sm:p-8 lg:p-10 shadow-xl border border-teal-600/30">
@@ -2033,6 +2148,8 @@ export const ThirtyDayPlanScreen: React.FC<ThirtyDayPlanScreenProps> = ({
           setRewardToast(null);
         }}
       />
+      </>
+      )}
     </div>
   );
 };

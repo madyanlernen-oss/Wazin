@@ -149,10 +149,18 @@ export const EisenhowerQuadrantCard: React.FC<EisenhowerQuadrantCardProps> = ({
 
   const barFill = {
     rose: 'bg-rose-500',
-    emerald: 'bg-emerald-500',
+    emerald:
+      completedInQuadrant > 0
+        ? 'bg-gradient-to-l from-emerald-400 to-teal-400 shadow-[0_0_12px_rgba(52,211,153,0.55)]'
+        : 'bg-emerald-500',
     amber: 'bg-amber-500',
     slate: 'bg-slate-500',
   }[themeColor];
+
+  const q2ActiveGlow =
+    isHighlightedCore && completedInQuadrant > 0
+      ? 'ring-2 ring-emerald-400/50 dark:ring-emerald-400/45 shadow-lg shadow-emerald-950/20'
+      : '';
 
   const dropHighlightClasses = {
     rose: 'bg-white dark:bg-[#112028] ring-4 ring-rose-400/35 border-rose-500 dark:border-rose-400 scale-[1.01]',
@@ -169,12 +177,12 @@ export const EisenhowerQuadrantCard: React.FC<EisenhowerQuadrantCardProps> = ({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={(e) => onDrop(e, quadrant)}
-      className={`relative overflow-hidden border rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-4 transition-all duration-150 ${
+      className={`relative overflow-hidden border rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-4 transition-all duration-300 ${
         isDropTarget
           ? dropHighlightClasses
           : isAnyDragging
             ? `${containerClasses} border-dashed`
-            : containerClasses
+            : `${containerClasses} ${q2ActiveGlow}`
       }`}
     >
       {/* Warm luminous top strip highlighting Q2 ("Fuel of Balance") */}
@@ -213,17 +221,26 @@ export const EisenhowerQuadrantCard: React.FC<EisenhowerQuadrantCardProps> = ({
         </div>
 
         {/* Mini Quadrant Completion Bar */}
-        <div className="w-full h-1 rounded-full bg-slate-100 dark:bg-[#0B161C] overflow-hidden">
+        <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-[#0B161C] overflow-hidden">
           <div
-            className={`h-full rounded-full transition-all duration-300 ${barFill}`}
+            className={`h-full rounded-full transition-all duration-500 ease-out ${barFill}`}
             style={{ width: `${quadrantCompletionPct}%` }}
           />
         </div>
 
         {isHighlightedCore && highlightNote && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/50 border border-emerald-400/30 dark:border-emerald-700/50 text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
-            <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 flex-shrink-0" />
-            <span>{highlightNote}</span>
+          <div className="flex items-center justify-between gap-2 flex-wrap px-3 py-2 rounded-xl bg-emerald-500/10 dark:bg-emerald-950/50 border border-emerald-400/30 dark:border-emerald-700/50 text-[11px] font-bold text-emerald-900 dark:text-emerald-200">
+            <span className="inline-flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 flex-shrink-0" />
+              <span>{highlightNote}</span>
+            </span>
+            {completedInQuadrant > 0 && (
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-200">
+                {quadrantCompletionPct === 100
+                  ? 'اكتمل وقود التوازن ✨'
+                  : `${completedInQuadrant} من ${totalInQuadrant} منجز`}
+              </span>
+            )}
           </div>
         )}
       </div>

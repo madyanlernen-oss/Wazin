@@ -115,7 +115,9 @@ export function computeWeekTaskCompletionStats(
     completed += dayStats.completed;
     missed += dayStats.missed;
     total += dayStats.total;
-    if (day.isCompleted) completedDays += 1;
+    const isDayDone =
+      Boolean(day.isCompleted) || (dayStats.total > 0 && dayStats.completed === dayStats.total);
+    if (isDayDone) completedDays += 1;
   }
   const pending = Math.max(0, total - completed - missed);
   const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
@@ -172,7 +174,9 @@ export function computePlanGamificationStats(
     totalTasks += stats.total;
     missedTasks += stats.missed;
     xpPoints += stats.completed * XP_PER_TASK;
-    if (day.isCompleted) {
+    const isDayDone =
+      Boolean(day.isCompleted) || (stats.total > 0 && stats.completed === stats.total);
+    if (isDayDone) {
       completedDays += 1;
       xpPoints += XP_DAY_BONUS;
     }

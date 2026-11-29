@@ -313,6 +313,17 @@ export function generateAgent11Suggestions(
       ? reconcileDirectorReportWithScores(directorReport, scores)
       : directorReport;
 
+  const sortedEvaluatedScores = scores
+    ? (Object.entries(scores) as [LifeAreaId, number][])
+        .filter(([, val]) => typeof val === 'number' && Number.isFinite(val) && val > 0)
+        .sort((a, b) => a[1] - b[1])
+    : [];
+
+  // Gate AI suggestions strictly when no stations have been evaluated and no coordinator report exists
+  if (!effectiveReport && sortedEvaluatedScores.length === 0) {
+    return [];
+  }
+
   // 1. استخراج توصية علاج "عنق الزجاجة الحياتي" من وكيل 9 (م. معتز التكاملي)
   if (effectiveReport?.criticalBottleneck) {
     const b = effectiveReport.criticalBottleneck;
@@ -388,11 +399,6 @@ export function generateAgent11Suggestions(
 
   // 4. استخراج توجيه تنفيذي لحماية المربع الثاني من وكيل 10 (د. هاني الموجه)
   let lowestAreaId: LifeAreaId = 'health';
-  const sortedEvaluatedScores = scores
-    ? (Object.entries(scores) as [LifeAreaId, number][])
-        .filter(([, val]) => typeof val === 'number' && Number.isFinite(val) && val > 0)
-        .sort((a, b) => a[1] - b[1])
-    : [];
   if (sortedEvaluatedScores.length > 0) {
     lowestAreaId = sortedEvaluatedScores[0][0];
   }

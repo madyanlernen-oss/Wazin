@@ -9,6 +9,7 @@ import {
   Plus,
   Edit3,
   CheckCircle2,
+  Lock,
 } from 'lucide-react';
 import { ADVISORS_LIST } from '../../data/advisorsData';
 import { EisenhowerSuggestionItem } from '../../utils/eisenhowerAgent';
@@ -17,6 +18,8 @@ import { localizeDomainText } from '../../utils/arabicDomainLabels';
 
 interface EisenhowerSuggestionsSectionProps {
   suggestions: EisenhowerSuggestionItem[];
+  isLocked?: boolean;
+  onNavigateToAssessment?: () => void;
   isCollapsed: boolean;
   isLoading: boolean;
   onToggleCollapse: () => void;
@@ -28,6 +31,8 @@ interface EisenhowerSuggestionsSectionProps {
 
 export const EisenhowerSuggestionsSection: React.FC<EisenhowerSuggestionsSectionProps> = ({
   suggestions,
+  isLocked = false,
+  onNavigateToAssessment,
   isCollapsed,
   isLoading,
   onToggleCollapse,
@@ -36,6 +41,38 @@ export const EisenhowerSuggestionsSection: React.FC<EisenhowerSuggestionsSection
   onCustomizeSuggestion,
   onDismissSuggestion,
 }) => {
+  if (isLocked) {
+    return (
+      <section
+        aria-label="توصيات المستشارين مقفلة حتى إتمام التقييم"
+        className="bg-white dark:bg-[#112028] border border-slate-200/80 dark:border-slate-800/80 rounded-3xl p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 flex items-center justify-center flex-shrink-0">
+            <Lock className="w-4 h-4 text-amber-500" />
+          </div>
+          <div>
+            <h3 className="text-sm sm:text-base font-black text-[#0F172A] dark:text-white">
+              توصيات المستشارين الذكية مقفلة (<span dir="ltr" style={{ unicodeBidi: 'isolate' }}>0 / 8</span>)
+            </h3>
+            <p className="text-xs text-[#475569] dark:text-slate-300 mt-0.5 leading-relaxed">
+              لا تظهر أي مقترحات آلية من المستشارين قبل بدء التقييم. يمكنك إضافة مهامك يدوياً أدناه بحرية، أو إتمام محطة تقييم واحدة على الأقل لتفعيل الاقتراحات المخصصة.
+            </p>
+          </div>
+        </div>
+
+        {onNavigateToAssessment && (
+          <button
+            type="button"
+            onClick={onNavigateToAssessment}
+            className="px-4 py-2.5 rounded-2xl bg-[#0B6E72] hover:bg-[#09575A] dark:bg-[#0E7490] dark:hover:bg-[#0891B2] text-white text-xs font-black shadow-xs transition-colors cursor-pointer flex-shrink-0 self-start sm:self-center"
+          >
+            ابدأ التقييم الآن
+          </button>
+        )}
+      </section>
+    );
+  }
   return (
     <section
       aria-label="اقتراحات الأهداف والخطط الذكية"
