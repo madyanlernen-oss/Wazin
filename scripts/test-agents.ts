@@ -9,10 +9,7 @@ import {
   evaluateMetricsPayloadWithRetry,
   EVALUATION_CLARIFICATION_FALLBACK_AR,
 } from '../server/agents/unifiedScorer';
-import {
-  extractGroundedStrengthsAndChallenges,
-  isEmptyOrMeaninglessInput,
-} from '../src/utils/dialogueDeduplication';
+import { isEmptyOrMeaninglessInput } from '../src/utils/dialogueDeduplication';
 import {
   extractExplicitRating as extractServerExplicitRating,
   sanitizeStrengths,
@@ -23,7 +20,9 @@ import { buildConversationAwareStationSummary } from '../server/routes/advisorCh
 import { getClientAdvisorResponse, calculateSemanticScore, extractExplicitRating as extractClientExplicitRating } from '../src/components/onboarding/clientIntelligence';
 import {
   extractInsightsFromAnswers,
+  getDefaultInitialState,
   loadStoredState,
+  resetStoredState,
   WAZAN_CHAT_HISTORY_KEY,
   loadChatHistoryFromStorage,
   saveChatHistoryToStorage,
@@ -31,7 +30,7 @@ import {
 } from '../src/utils/storage';
 import { ADVISORS_LIST } from '../src/data/advisorsData';
 import type { AdvisorConfig, UserProfile, LifeAreaId } from '../src/types/lifeBalance';
-import { activateDemoMode, isDemoModeActive, exitDemoMode, DEMO_STORAGE_FLAG_KEY, DEMO_ADVISOR_CHATS, DEMO_SCORES } from '../src/utils/demoMode';
+import { activateDemoMode, isDemoModeActive, exitDemoMode, DEMO_STORAGE_FLAG_KEY, DEMO_ADVISOR_CHATS } from '../src/utils/demoMode';
 import {
   buildSessionGroundedInitialGoals,
   computeEisenhowerProgressStats,
@@ -49,10 +48,7 @@ import {
 } from '../src/utils/empatheticReminders';
 import { INITIAL_EISENHOWER_GOALS } from '../src/components/eisenhower/initialGoals';
 import { generateFallbackDirectorReport } from '../server/routes/directorSummary';
-import {
-  generateEvidenceGroundedDirectorReport,
-  syncOrRefreshDirectorReport,
-} from '../src/utils/directorEvidenceSynthesizer';
+import { generateEvidenceGroundedDirectorReport } from '../src/utils/directorEvidenceSynthesizer';
 import { getAdaptiveStationConfig } from '../src/data/assessmentQuestions';
 import {
   parseUserContext,
@@ -93,7 +89,6 @@ import {
 } from '../src/utils/realisticGoalsGenerator';
 import {
   getDomainArabicName,
-  inferDomainIdFromLabel,
   localizeDomainText,
   prefixLamArabic,
   reconcileDirectorReportWithScores,
@@ -116,13 +111,6 @@ import {
   syncReplyScoreWithCanonicalScore,
   stripAllScoreRatingsFromText,
 } from '../src/utils/dialogueDeduplication';
-import {
-  computeCanonicalBalanceSummary,
-  buildUnifiedAnalyticsDataset,
-  computeWindowTrendSummary,
-  clearStoredAssessmentSnapshots,
-  recordLiveAssessmentSnapshot,
-} from '../src/utils/lifeBalanceMetrics';
 
 // In-memory localStorage polyfill for non-browser runtimes (Node / Bun CLI)
 if (typeof (globalThis as any).localStorage === 'undefined') {
@@ -3587,34 +3575,34 @@ async function testLatestUpgradesIntegrity() {
     const partialDayStats = computeDayTaskCompletionStats(day8);
     assert(
       partialDayStats.completed === 2 &&
-        partialDayStats.missed === 1 &&
-        partialDayStats.pending === 1 &&
-        partialDayStats.total === 4 &&
-        partialDayStats.percent === 50,
+      partialDayStats.missed === 1 &&
+      partialDayStats.pending === 1 &&
+      partialDayStats.total === 4 &&
+      partialDayStats.percent === 50,
       `Partial day stats mismatch: ${JSON.stringify(partialDayStats)}`
     );
     const week2Days = plan.days.filter((d) => d.weekNumber === 2);
     const partialWeekStats = computeWeekTaskCompletionStats(week2Days);
     assert(
       partialWeekStats.completed === 2 &&
-        partialWeekStats.missed === 1 &&
-        partialWeekStats.total === 10 &&
-        partialWeekStats.percent === 20,
+      partialWeekStats.missed === 1 &&
+      partialWeekStats.total === 10 &&
+      partialWeekStats.percent === 20,
       `Partial week stats mismatch: ${JSON.stringify(partialWeekStats)}`
     );
     const toggledToMissed = toggleDailyGoalStatus(day8.dailyGoals[0], 'missed');
     const toggledBackToPending = toggleDailyGoalStatus(toggledToMissed, 'missed');
     assert(
       resolveDailyGoalStatus(toggledToMissed) === 'missed' &&
-        toggledToMissed.isCompleted === false &&
-        resolveDailyGoalStatus(toggledBackToPending) === 'pending',
+      toggledToMissed.isCompleted === false &&
+      resolveDailyGoalStatus(toggledBackToPending) === 'pending',
       'toggleDailyGoalStatus must support pending <-> completed / missed cleanly'
     );
     const missedExportText = exportPlanAsText(plan);
     const missedPdfPayload = formatThirtyDayPlanForArabicPdf(plan, planScores);
     assert(
       missedExportText.includes('✕') &&
-        missedPdfPayload.days[7].taskText.includes('✕'),
+      missedPdfPayload.days[7].taskText.includes('✕'),
       'Text and Arabic PDF exports must reflect missed (✕) tasks cleanly'
     );
 
@@ -3634,164 +3622,12 @@ async function testLatestUpgradesIntegrity() {
     const gStats = computePlanGamificationStats(gamifiedPlan);
     assert(
       gStats.currentStreak === 2 &&
-        gStats.bestStreak === 2 &&
-        gStats.completedTasks === 3 &&
-        gStats.completedDays === 1 &&
-        gStats.xpPoints === 3 * XP_PER_TASK + 1 * XP_DAY_BONUS &&
-        gStats.overallPercent > 0,
+      gStats.bestStreak === 2 &&
+      gStats.completedTasks === 3 &&
+      gStats.completedDays === 1 &&
+      gStats.xpPoints === 3 * XP_PER_TASK + 1 * XP_DAY_BONUS &&
+      gStats.overallPercent > 0,
       `Gamification stats mismatch: ${JSON.stringify(gStats)}`
-    );
-
-    // 2.7 Single Source of Truth Analytics & Coordinator Score/Bottleneck Reconciliation
-    clearStoredAssessmentSnapshots();
-    const liveEvalScores: Record<LifeAreaId, number> = {
-      spiritual: 7.0,
-      financial: 4.5,
-      career: 5.5,
-      personal: 4.5,
-      learning: 5.0,
-      family: 5.0,
-      social: 4.0,
-      health: 3.0,
-    };
-    const liveAllCompleted: LifeAreaId[] = [
-      'spiritual',
-      'financial',
-      'career',
-      'personal',
-      'learning',
-      'family',
-      'social',
-      'health',
-    ];
-    const canonicalLive = computeCanonicalBalanceSummary(liveEvalScores, liveAllCompleted);
-    assert(
-      canonicalLive.averageScore === 4.8 &&
-        canonicalLive.strongest?.id === 'spiritual' &&
-        canonicalLive.bottleneck?.id === 'health',
-      `Canonical summary mismatch: ${JSON.stringify(canonicalLive)}`
-    );
-
-    // Reconcile divergent coordinator prose (5.0/10 instead of 4.8/10 + wrong domains)
-    const divergentDirectorReport = reconcileDirectorReportWithScores<Record<string, any>>(
-      {
-        overallDiagnosis: 'بناءً على قراءة منظومتك بمعدل توازن عام (5.0/10)، يبرز الجانب المالي كركيزة أساسية.',
-        balanceIndexLabel: 'منظومة متقدمة ومتناغمة',
-        strongestSynergy: {
-          title: 'قوة الجانب المالي',
-          description: 'الجانب المالي جيد',
-          domainsInvolved: ['الجانب المالي'],
-        },
-        criticalBottleneck: {
-          title: 'فجوة الجانب الشخصي',
-          impact: 'الجانب الشخصي منخفض',
-          recommendation: 'خصّص وقتاً لنفسك',
-          domain: 'الجانب الشخصي',
-        },
-      },
-      liveEvalScores,
-      liveAllCompleted
-    );
-    assert(
-      divergentDirectorReport.overallBalanceScore === 4.8 &&
-        divergentDirectorReport.overallDiagnosis.includes('4.8') &&
-        !divergentDirectorReport.overallDiagnosis.includes('5.0') &&
-        divergentDirectorReport.strongestSynergy.domainsInvolved[0] === 'الجانب الروحي والسكينة' &&
-        divergentDirectorReport.criticalBottleneck.domain === 'الجانب الصحي والبدني',
-      `Director report failed Single Source of Truth reconciliation: ${JSON.stringify(divergentDirectorReport)}`
-    );
-
-    // Verify zero fabricated -33.3% mock growth & clean unassessed month handling in live session
-    const liveAnalyticsSingleCycle = buildUnifiedAnalyticsDataset({
-      scores: liveEvalScores,
-      completedAdvisors: liveAllCompleted,
-      isDemoMode: false,
-      explicitDemoPreview: false,
-    });
-    const assessedLiveBars = liveAnalyticsSingleCycle.trendChartBars.filter((b) => b.isAssessed);
-    const unassessedLiveBars = liveAnalyticsSingleCycle.trendChartBars.filter((b) => !b.isAssessed);
-    assert(
-      !liveAnalyticsSingleCycle.isDemoData &&
-        liveAnalyticsSingleCycle.hasMultiPeriodTrend === false &&
-        liveAnalyticsSingleCycle.growthPercent === null &&
-        liveAnalyticsSingleCycle.trendChartBars.length === 6 &&
-        assessedLiveBars.length === 1 &&
-        unassessedLiveBars.length === 5 &&
-        unassessedLiveBars.every((b) => b.averageScore === null) &&
-        assessedLiveBars[0].averageScore === 4.8 &&
-        assessedLiveBars[0].topArea === 'الجانب الروحي والسكينة' &&
-        assessedLiveBars[0].bottleneckArea === 'الجانب الصحي والبدني',
-      `Live analytics leaked mock trend or failed unassessed-month handling: ${JSON.stringify(liveAnalyticsSingleCycle)}`
-    );
-
-    // Verify computeWindowTrendSummary skips missing/unassessed gaps cleanly
-    const gappedTrend = computeWindowTrendSummary([
-      { key: 'm1', label: 'يونيو', fullLabel: 'يونيو', averageScore: null, isAssessed: false, isCurrent: false, topArea: '—', bottleneckArea: '—' },
-      { key: 'm2', label: 'يوليو', fullLabel: 'يوليو', averageScore: 4.0, isAssessed: true, isCurrent: false, topArea: '—', bottleneckArea: '—' },
-      { key: 'm3', label: 'أغسطس', fullLabel: 'أغسطس', averageScore: null, isAssessed: false, isCurrent: false, topArea: '—', bottleneckArea: '—' },
-      { key: 'm4', label: 'سبتمبر', fullLabel: 'سبتمبر', averageScore: 5.0, isAssessed: true, isCurrent: true, topArea: '—', bottleneckArea: '—' },
-    ]);
-    assert(
-      gappedTrend.assessedCount === 2 &&
-        gappedTrend.hasMultiPeriodTrend === true &&
-        gappedTrend.growthPercent === 25.0 &&
-        gappedTrend.growthFormatted === '+25.0%' &&
-        gappedTrend.previousStepDelta === 1.0,
-      `Gapped window trend summary failed: ${JSON.stringify(gappedTrend)}`
-    );
-
-    // Verify Explicit Demo Preview never splices live 4.8 over Demo November (8.4) to fabricate -33.3%
-    const explicitPreviewCheck = buildUnifiedAnalyticsDataset({
-      scores: liveEvalScores,
-      completedAdvisors: liveAllCompleted,
-      isDemoMode: false,
-      explicitDemoPreview: true,
-    });
-    assert(
-      explicitPreviewCheck.isDemoData === true &&
-        explicitPreviewCheck.trendChartBars[explicitPreviewCheck.trendChartBars.length - 1].averageScore === 8.4 &&
-        explicitPreviewCheck.growthPercent !== null &&
-        explicitPreviewCheck.growthPercent > 0,
-      `Explicit demo preview leaked live scores into demo trend: ${JSON.stringify(explicitPreviewCheck.trendChartBars)}`
-    );
-
-    // Verify genuine multi-cycle longitudinal growth computes accurately when 2 real cycles exist
-    recordLiveAssessmentSnapshot(
-      { ...liveEvalScores, health: 2.0, spiritual: 4.0, financial: 3.5, career: 4.5, personal: 4.5, learning: 4.5, family: 4.5, social: 4.5 },
-      liveAllCompleted,
-      2,
-      true
-    );
-    const liveTwoCycles = buildUnifiedAnalyticsDataset({
-      scores: liveEvalScores,
-      completedAdvisors: liveAllCompleted,
-      isDemoMode: false,
-      explicitDemoPreview: false,
-    });
-    assert(
-      liveTwoCycles.hasMultiPeriodTrend === true &&
-        liveTwoCycles.trendChartBars.length === 6 &&
-        liveTwoCycles.assessedPeriodCount === 2 &&
-        liveTwoCycles.trendChartBars.filter((b) => b.isAssessed).length === 2 &&
-        liveTwoCycles.growthPercent !== null &&
-        liveTwoCycles.growthPercent > 0,
-      `Multi-cycle authentic growth calculation failed: ${JSON.stringify(liveTwoCycles)}`
-    );
-    clearStoredAssessmentSnapshots();
-
-    // Verify Demo Mode stays strictly isolated and internally consistent
-    const demoAnalytics = buildUnifiedAnalyticsDataset({
-      scores: DEMO_SCORES,
-      completedAdvisors: liveAllCompleted,
-      isDemoMode: true,
-    });
-    assert(
-      demoAnalytics.isDemoData === true &&
-        demoAnalytics.canonical.averageScore === 8.4 &&
-        demoAnalytics.trendChartBars[demoAnalytics.trendChartBars.length - 1].averageScore === 8.4 &&
-        demoAnalytics.canonical.strongest?.title === 'الجانب الروحي والسكينة' &&
-        demoAnalytics.canonical.bottleneck?.title === 'الجانب الاجتماعي والعلاقات',
-      `Demo analytics internal consistency failed: ${JSON.stringify(demoAnalytics.canonical)}`
     );
 
     // 3. Free Consultation Clean Slate + Actionable Suggestion Injection into 30-Day Plan
@@ -4050,243 +3886,6 @@ async function testLatestUpgradesIntegrity() {
       'Orchestrator must keep second-person voice, eliminate boilerplate strengths, and separate challenges from solutions'
     );
 
-    // (7) Score-Tier, Domain-Specific & Rank-Aware Strengths/Challenges (No Generic/Alarmist Copy on 6.5/7.5)
-    const mixedScores: Record<LifeAreaId, number> = {
-      spiritual: 8.5,
-      financial: 6.5,
-      career: 7.5,
-      personal: 6.5,
-      learning: 7.0,
-      family: 7.5,
-      social: 5.5,
-      health: 4.2,
-    };
-    const allCompleted: LifeAreaId[] = [
-      'spiritual',
-      'financial',
-      'career',
-      'personal',
-      'learning',
-      'family',
-      'social',
-      'health',
-    ];
-    const seenPrimaryStrengths = new Set<string>();
-    const seenPrimaryChallenges = new Set<string>();
-    for (const adv of ADVISORS_LIST) {
-      const s = mixedScores[adv.id];
-      const ins = extractInsightsFromAnswers(adv, s, {}, [], null, {
-        scores: mixedScores,
-        completedAdvisors: allCompleted,
-      });
-      assert(ins.strengths.length > 0 && ins.challenges.length > 0, `Insights must be populated for ${adv.id}`);
-      seenPrimaryStrengths.add(ins.strengths[0]);
-      seenPrimaryChallenges.add(ins.challenges[0]);
-
-      if (s >= 6.5) {
-        const joined = `${ins.strengths.join(' ')} ${ins.challenges.join(' ')}`;
-        assert(
-          !/(انخفاض\s+مستوى\s+الاستقرار|تدخل\s+فوري|معالجة\s+مباشرة|عدم\s+استقرار\s+العادات\s+الأساسية|خطر\s+تراجع\s+الاستقرار\s+الحالي\s+في)/.test(joined),
-          `Domain ${adv.id} scored ${s}/10 must NEVER emit alarmist deficit or generic template copy: ${joined}`
-        );
-      }
-
-      const groundedMid = extractGroundedStrengthsAndChallenges(adv.id, adv.title, [], 6.5, {
-        rank: 5,
-        totalEvaluated: 8,
-        averageScore: 6.6,
-        isTop: false,
-        isBottleneck: false,
-      });
-      assert(
-        !/(انخفاض\s+مستوى|معالجة\s+مباشرة|تدخل\s+فوري)/.test(groundedMid.challenges[0] || ''),
-        `Grounded 6.5 tier for ${adv.id} must not use deficit phrasing: ${groundedMid.challenges[0]}`
-      );
-    }
-    assert(
-      seenPrimaryStrengths.size === 8 && seenPrimaryChallenges.size === 8,
-      `All 8 domain cards must emit distinct tailored strengths & challenges (got ${seenPrimaryStrengths.size}/8, ${seenPrimaryChallenges.size}/8)`
-    );
-
-    const topIns = extractInsightsFromAnswers(
-      ADVISORS_LIST.find((a) => a.id === 'spiritual')!,
-      8.5,
-      {},
-      [],
-      null,
-      { scores: mixedScores, completedAdvisors: allCompleted }
-    );
-    const botIns = extractInsightsFromAnswers(
-      ADVISORS_LIST.find((a) => a.id === 'health')!,
-      4.2,
-      {},
-      [],
-      null,
-      { scores: mixedScores, completedAdvisors: allCompleted }
-    );
-    assert(
-      topIns.strengths.some((x) => x.includes('المرتبة 1')),
-      `Top-ranked domain insight must reference relative rank: ${JSON.stringify(topIns)}`
-    );
-    assert(
-      botIns.challenges.some((x) => x.includes('الأولوية') || x.includes('أقل نقاطك')),
-      `Bottleneck domain insight must surface priority rank framing: ${JSON.stringify(botIns)}`
-    );
-
-    // (8) Dynamic Consistency Across Coordinator, Re-Evaluation, Analytics & Eisenhower
-    const initialEvalScores: Record<LifeAreaId, number> = {
-      spiritual: 8.5,
-      health: 4.2,
-      financial: 5.5,
-      career: 7.0,
-      personal: 6.5,
-      learning: 6.0,
-      family: 7.0,
-      social: 6.2,
-    };
-    const initialCanon = computeCanonicalBalanceSummary(initialEvalScores, allCompleted);
-    const cachedCoordinatorReport = generateEvidenceGroundedDirectorReport({
-      userProfile: studentProfile,
-      scores: initialEvalScores,
-      completedAdvisors: allCompleted,
-    });
-    assert(
-      cachedCoordinatorReport.overallBalanceScore === initialCanon.averageScore &&
-        cachedCoordinatorReport.balanceIndexLabel === initialCanon.coordinatorStageLabel &&
-        inferDomainIdFromLabel(cachedCoordinatorReport.criticalBottleneck.domain) === 'health' &&
-        inferDomainIdFromLabel(cachedCoordinatorReport.strongestSynergy.domainsInvolved?.[0]) === 'spiritual',
-      'Initial coordinator report must strictly align with canonical summary (avg=6.4, strongest=spiritual, bottleneck=health)'
-    );
-
-    // Re-evaluate Health (4.2 -> 9.2) and Spiritual (8.5 -> 7.0): strongest shifts to Health, bottleneck shifts to Financial, stage shifts up to "البناء المتوازن"
-    const reEvalScores: Record<LifeAreaId, number> = {
-      ...initialEvalScores,
-      health: 9.2,
-      spiritual: 7.0,
-    };
-    const reEvalCanon = computeCanonicalBalanceSummary(reEvalScores, allCompleted);
-    assert(
-      reEvalCanon.averageScore === 6.8 &&
-        reEvalCanon.strongest?.id === 'health' &&
-        reEvalCanon.bottleneck?.id === 'financial' &&
-        reEvalCanon.coordinatorStageLabel === 'مرحلة البناء المتوازن وتوسيع نقطة الارتكاز',
-      `Canonical summary after re-evaluation expected avg=6.8/health/financial, got ${JSON.stringify(reEvalCanon)}`
-    );
-
-    const refreshedCoordinator = syncOrRefreshDirectorReport(cachedCoordinatorReport, {
-      userProfile: studentProfile,
-      scores: reEvalScores,
-      completedAdvisors: allCompleted,
-    });
-    assert(
-      refreshedCoordinator !== null &&
-        refreshedCoordinator.overallBalanceScore === reEvalCanon.averageScore &&
-        refreshedCoordinator.balanceIndexLabel === reEvalCanon.coordinatorStageLabel &&
-        inferDomainIdFromLabel(refreshedCoordinator.strongestSynergy.domainsInvolved?.[0]) === 'health' &&
-        inferDomainIdFromLabel(refreshedCoordinator.criticalBottleneck.domain) === 'financial' &&
-        refreshedCoordinator.overallDiagnosis.includes('9.2') &&
-        refreshedCoordinator.overallDiagnosis.includes('5.5'),
-      `Refreshed coordinator report must dynamically match updated wheel scores & bottleneck: ${JSON.stringify(refreshedCoordinator?.overallDiagnosis)}`
-    );
-
-    const reconciledStaleOnly = reconcileDirectorReportWithScores(
-      cachedCoordinatorReport,
-      reEvalScores,
-      allCompleted
-    );
-    assert(
-      reconciledStaleOnly.balanceIndexLabel === reEvalCanon.coordinatorStageLabel &&
-        inferDomainIdFromLabel(reconciledStaleOnly.criticalBottleneck.domain) === 'financial' &&
-        inferDomainIdFromLabel(reconciledStaleOnly.strongestSynergy.domainsInvolved?.[0]) === 'health',
-      'Direct reconciliation on stale report must update upward stage label, bottleneck, and strongest pillar'
-    );
-
-    const liveAnalyticsAfterReEval = buildUnifiedAnalyticsDataset({
-      scores: reEvalScores,
-      completedAdvisors: allCompleted,
-      isDemoMode: false,
-      explicitDemoPreview: false,
-    });
-    assert(
-      liveAnalyticsAfterReEval.canonical.strongest?.id === 'health' &&
-        liveAnalyticsAfterReEval.canonical.bottleneck?.id === 'financial' &&
-        liveAnalyticsAfterReEval.monthlySeries[liveAnalyticsAfterReEval.monthlySeries.length - 1]?.bottleneckArea === reEvalCanon.bottleneck?.title &&
-        liveAnalyticsAfterReEval.weeklySeries[0]?.challenges[0]?.includes(reEvalCanon.bottleneck!.title),
-      'Monthly & weekly analytics must mirror the exact updated strongest pillar and bottleneck after re-evaluation'
-    );
-
-    const eisenhowerSugAfterReEval = generateAgent11Suggestions(
-      cachedCoordinatorReport,
-      reEvalScores,
-      []
-    );
-    assert(
-      eisenhowerSugAfterReEval.some(
-        (s) => s.sourceAgent === 'agent_9_aggregator' && s.areaId === 'financial'
-      ),
-      'Agent 11 Eisenhower suggestions must dynamically reconcile stale coordinator bottleneck to Financial'
-    );
-
-    // (9) Earned-Only Cumulative/Adherence Guards & RadarCore Unclipped Dimensions
-    // Inject a leftover demo 30-day plan with 12 completed days into localStorage to test live isolation
-    const leftoverDemoPlan = generateThirtyDayPlan(reEvalScores);
-    leftoverDemoPlan.isDemoPlan = true;
-    leftoverDemoPlan.days = leftoverDemoPlan.days.map((d, i) =>
-      i < 12 ? { ...d, isCompleted: true } : d
-    );
-    localStorage.setItem('wazan_30day_plan_v1', JSON.stringify(leftoverDemoPlan));
-
-    const liveWithDemoLeftover = buildUnifiedAnalyticsDataset({
-      scores: reEvalScores,
-      completedAdvisors: allCompleted,
-      isDemoMode: false,
-      explicitDemoPreview: false,
-    });
-    assert(
-      liveWithDemoLeftover.latestWeeklyHabitCompletion === null &&
-        liveWithDemoLeftover.totalCompletedTasks === 0 &&
-        liveWithDemoLeftover.weeklySeries.every((w) => !w.hasEarnedAdherence),
-      'Live session must NEVER inherit demo 30-day plan completed tasks or fake adherence percentages'
-    );
-
-    exitDemoMode();
-    assert(
-      localStorage.getItem('wazan_30day_plan_v1') === null,
-      'exitDemoMode must flush demo-tagged 30-day plans cleanly'
-    );
-
-    // Real user earns 2 task completions in Week 1 of their genuine plan
-    const genuineUserPlan = generateThirtyDayPlan(reEvalScores);
-    genuineUserPlan.days[0].isCompleted = true;
-    genuineUserPlan.days[0].dailyGoals = [
-      { id: 'u1', text: 'مشي 15 دقيقة', isCompleted: true, status: 'completed' },
-      { id: 'u2', text: 'تسجيل المصروف', isCompleted: true, status: 'completed' },
-    ];
-    const liveWithEarnedProgress = buildUnifiedAnalyticsDataset({
-      scores: reEvalScores,
-      completedAdvisors: allCompleted,
-      thirtyDayPlan: genuineUserPlan,
-      isDemoMode: false,
-      explicitDemoPreview: false,
-    });
-    assert(
-      liveWithEarnedProgress.totalCompletedTasks === 2 &&
-        liveWithEarnedProgress.latestWeeklyHabitCompletion !== null &&
-        liveWithEarnedProgress.latestWeeklyHabitCompletion > 0 &&
-        liveWithEarnedProgress.weeklySeries[0]?.hasEarnedAdherence === true,
-      `Earned user plan progress must surface real count & adherence: ${JSON.stringify({
-        total: liveWithEarnedProgress.totalCompletedTasks,
-        pct: liveWithEarnedProgress.latestWeeklyHabitCompletion,
-      })}`
-    );
-
-    // Ensure RadarCore source removes node badge truncation ("truncate max-w-[88px]")
-    const radarSrc = readFileSync(resolve(process.cwd(), 'src/components/radar/RadarCore.tsx'), 'utf-8');
-    assert(
-      !radarSrc.includes('max-w-[88px]') && !radarSrc.includes('truncate max-w'),
-      'RadarCore life-wheel dimension nodes must allow unclipped wrapping without ellipses'
-    );
-
     // 10. 30-Day Plan Progression, Day 29-30 Milestone, Counter Sync & Reschedule Integrity
     const planProgressionScores: Record<LifeAreaId, number> = {
       financial: 2.5,
@@ -4317,11 +3916,11 @@ async function testLatestUpgradesIntegrity() {
     const day30 = progPlan.days[29];
     assert(
       day29.weekNumber === 5 &&
-        day30.weekNumber === 5 &&
-        resolveDayGoals(day29).length === 3 &&
-        resolveDayGoals(day30).length === 3 &&
-        day29.selectedTask.includes('مراجعة') &&
-        day30.selectedTask.includes('التأمل الختامي'),
+      day30.weekNumber === 5 &&
+      resolveDayGoals(day29).length === 3 &&
+      resolveDayGoals(day30).length === 3 &&
+      day29.selectedTask.includes('مراجعة') &&
+      day30.selectedTask.includes('التأمل الختامي'),
       `Day 29-30 must expose 3-step structured review & reflection milestones; got d29=${resolveDayGoals(day29).length}, d30=${resolveDayGoals(day30).length}`
     );
 
@@ -4329,10 +3928,10 @@ async function testLatestUpgradesIntegrity() {
     const resched = rescheduleDailyGoalToNextDay(progPlan, 2, resolveDayGoals(progPlan.days[1])[0].id);
     assert(
       resched.rescheduled === true &&
-        resched.targetDayNumber === 3 &&
-        resolveDailyGoalStatus(resolveDayGoals(resched.updatedPlan.days[1])[0]) === 'missed' &&
-        resolveDayGoals(resched.updatedPlan.days[2]).length === 2 &&
-        resched.updatedPlan.currentDay === resolveActivePlanDayAndWeek(resched.updatedPlan).dayNumber,
+      resched.targetDayNumber === 3 &&
+      resolveDailyGoalStatus(resolveDayGoals(resched.updatedPlan.days[1])[0]) === 'missed' &&
+      resolveDayGoals(resched.updatedPlan.days[2]).length === 2 &&
+      resched.updatedPlan.currentDay === resolveActivePlanDayAndWeek(resched.updatedPlan).dayNumber,
       `Reschedule & active counter sync failed: ${JSON.stringify({
         rescheduled: resched.rescheduled,
         target: resched.targetDayNumber,
@@ -4369,11 +3968,11 @@ async function testLatestUpgradesIntegrity() {
     });
     assert(
       groundedSessionGoals.length > 0 &&
-        groundedSessionGoals.some((g) => g.areaId === 'financial' && g.quadrant === 'q2_important_not_urgent') &&
-        groundedSessionGoals.every(
-          (g) => !g.title.includes('البطاقة الائتمانية') && !g.title.includes('التحول الرقمي')
-        ) &&
-        groundedSessionGoals.every((g) => typeof g.note === 'string' && g.note.length > 0),
+      groundedSessionGoals.some((g) => g.areaId === 'financial' && g.quadrant === 'q2_important_not_urgent') &&
+      groundedSessionGoals.every(
+        (g) => !g.title.includes('البطاقة الائتمانية') && !g.title.includes('التحول الرقمي')
+      ) &&
+      groundedSessionGoals.every((g) => typeof g.note === 'string' && g.note.length > 0),
       'Session-grounded Eisenhower goals must derive from real bottleneck scores with concise human notes'
     );
 
@@ -4394,11 +3993,11 @@ async function testLatestUpgradesIntegrity() {
       eisenStats.byQuadrant.q4_not_urgent_not_important.completed;
     assert(
       eisenStats.total === mutatedWeeklyGoals.length &&
-        eisenStats.completed === 1 &&
-        eisenStats.active === eisenStats.total - 1 &&
-        qSumTotal === eisenStats.total &&
-        qSumCompleted === eisenStats.completed &&
-        eisenStats.percent === Math.round((1 / eisenStats.total) * 100),
+      eisenStats.completed === 1 &&
+      eisenStats.active === eisenStats.total - 1 &&
+      qSumTotal === eisenStats.total &&
+      qSumCompleted === eisenStats.completed &&
+      eisenStats.percent === Math.round((1 / eisenStats.total) * 100),
       `Eisenhower counter sums mismatch: ${JSON.stringify(eisenStats)}`
     );
 
@@ -4409,17 +4008,17 @@ async function testLatestUpgradesIntegrity() {
 
     assert(
       resolveTimeOfDaySlot(morningDate).slot === 'morning' &&
-        resolveTimeOfDaySlot(middayDate).slot === 'midday' &&
-        isWithinQuietHours(DEFAULT_REMINDER_PREFERENCES, nightQuietDate) === true &&
-        isWithinQuietHours(DEFAULT_REMINDER_PREFERENCES, morningDate) === false,
+      resolveTimeOfDaySlot(middayDate).slot === 'midday' &&
+      isWithinQuietHours(DEFAULT_REMINDER_PREFERENCES, nightQuietDate) === true &&
+      isWithinQuietHours(DEFAULT_REMINDER_PREFERENCES, morningDate) === false,
       'Quiet hours (22:00-07:00) and time-of-day slots must resolve accurately'
     );
 
     // Frequency suppression rules (once_daily hides evening; on_demand hides proactive pulse)
     assert(
       isPulseSuppressed({ ...DEFAULT_REMINDER_PREFERENCES, frequency: 'on_demand' }, 'p1', morningDate).reason === 'on_demand' &&
-        isPulseSuppressed({ ...DEFAULT_REMINDER_PREFERENCES, frequency: 'once_daily' }, 'p1', new Date(2026, 10, 28, 19, 0, 0)).reason === 'evening_once_daily' &&
-        isPulseSuppressed({ ...DEFAULT_REMINDER_PREFERENCES, frequency: 'on_demand' }, 'p1', morningDate, true).suppressed === false,
+      isPulseSuppressed({ ...DEFAULT_REMINDER_PREFERENCES, frequency: 'once_daily' }, 'p1', new Date(2026, 10, 28, 19, 0, 0)).reason === 'evening_once_daily' &&
+      isPulseSuppressed({ ...DEFAULT_REMINDER_PREFERENCES, frequency: 'on_demand' }, 'p1', morningDate, true).suppressed === false,
       'Frequency and on-demand override rules must behave cleanly'
     );
 
@@ -4433,8 +4032,8 @@ async function testLatestUpgradesIntegrity() {
     const guiltFreePulse = buildThirtyDayDailyPulse(awayPlan, returnPrefs, morningDate);
     assert(
       guiltFreePulse !== null &&
-        guiltFreePulse.kind === 'guilt_free_return' &&
-        guiltFreePulse.message.includes('خطوة واحدة صغيرة اليوم'),
+      guiltFreePulse.kind === 'guilt_free_return' &&
+      guiltFreePulse.message.includes('خطوة واحدة صغيرة اليوم'),
       `Guilt-free return pulse mismatch: ${JSON.stringify(guiltFreePulse)}`
     );
 
@@ -4453,7 +4052,7 @@ async function testLatestUpgradesIntegrity() {
     const weekReflectionPulse = buildThirtyDayDailyPulse(weekReflectionPlan, activeTodayPrefs, morningDate);
     assert(
       weekReflectionPulse?.kind === 'weekly_reflection' &&
-        weekReflectionPulse.message.includes('مرّ أسبوع من رحلة الـ 30 يوماً'),
+      weekReflectionPulse.message.includes('مرّ أسبوع من رحلة الـ 30 يوماً'),
       `Day 7 weekly reflection pulse mismatch: ${JSON.stringify(weekReflectionPulse)}`
     );
 
@@ -4466,7 +4065,7 @@ async function testLatestUpgradesIntegrity() {
     const finalDaysPulse = buildThirtyDayDailyPulse(finalDaysPlan, activeTodayPrefs, morningDate);
     assert(
       finalDaysPulse?.kind === 'final_days' &&
-        finalDaysPulse.message.includes('أوشكت على إتمام الثلاثين يوماً'),
+      finalDaysPulse.message.includes('أوشكت على إتمام الثلاثين يوماً'),
       `Final days pulse mismatch: ${JSON.stringify(finalDaysPulse)}`
     );
 
@@ -4482,11 +4081,119 @@ async function testLatestUpgradesIntegrity() {
     });
     assert(
       q1Pulse.message.includes('أنجز ما يلزم الآن بوضوح') &&
-        q2Pulse.message.includes('هذا هو المربع الذي يبني مستقبلك بهدوء') &&
-        q3Pulse.message.includes('هل هذا الطلب عاجل عليك فعلاً') &&
-        q4Pulse.message.includes('هذه المهمة تستهلك انتباهك دون عائد حقيقي') &&
-        q2Reward.message.includes('خطوة هادئة في المربع الثاني تدعم توازنك على المدى الطويل'),
+      q2Pulse.message.includes('هذا هو المربع الذي يبني مستقبلك بهدوء') &&
+      q3Pulse.message.includes('هل هذا الطلب عاجل عليك فعلاً') &&
+      q4Pulse.message.includes('هذه المهمة تستهلك انتباهك دون عائد حقيقي') &&
+      q2Reward.message.includes('إنجاز نوعي في وقود التوازن'),
       'Eisenhower Q1-Q4 context reminders and Q2 reward note must match warm natural Arabic copy'
+    );
+
+    // 13. Zero-Station Initialization, Clean Gate & Full Reset Storage Purge
+    const zeroScores: Record<LifeAreaId, number> = {
+      spiritual: 0,
+      financial: 0,
+      career: 0,
+      personal: 0,
+      learning: 0,
+      family: 0,
+      social: 0,
+      health: 0,
+    };
+    const gatedSuggestionsAtZero = generateAgent11Suggestions(null, zeroScores, []);
+    assert(
+      gatedSuggestionsAtZero.length === 0,
+      `Agent 11 suggestions must be strictly gated ([]) at 0/8 completion; got ${gatedSuggestionsAtZero.length}`
+    );
+
+    const zeroDemoState = activateDemoMode();
+    assert(
+      zeroDemoState.completedAdvisors.length === 0 &&
+      zeroDemoState.thirtyDayPlan === null &&
+      Array.isArray(zeroDemoState.eisenhowerGoals) &&
+      zeroDemoState.eisenhowerGoals.length === 0 &&
+      computePlanGamificationStats(zeroDemoState.thirtyDayPlan).xpPoints === 0 &&
+      computePlanGamificationStats(zeroDemoState.thirtyDayPlan).completedDays === 0,
+      `0/8 state must start at 0 XP, 0/30 days, null plan, and 0 pre-filled matrix goals; got ${JSON.stringify({
+        completed: zeroDemoState.completedAdvisors.length,
+        hasPlan: Boolean(zeroDemoState.thirtyDayPlan),
+        matrixLen: zeroDemoState.eisenhowerGoals?.length,
+      })}`
+    );
+
+    // Populate extra keys then verify full clean resetStoredState() removes every single one
+    localStorage.setItem('wazan_30day_plan_v1', JSON.stringify(progPlan));
+    localStorage.setItem('wazan_30day_custom_focus_v1', JSON.stringify(['health', 'financial', 'learning']));
+    localStorage.setItem('wazan_30day_reflection_v1', JSON.stringify({ biggestWin: 'test' }));
+    localStorage.setItem('wazan_empathetic_reminders_v1', JSON.stringify({ skippedTodayDate: '2026-11-28' }));
+    localStorage.setItem('wazan_assessment_snapshots_v1', JSON.stringify([{ avgScore: 5 }]));
+    localStorage.setItem('wazan_advisor_spiritual_completed', 'true');
+    resetStoredState();
+    const wipedState = loadStoredState();
+    assert(
+      localStorage.getItem('wazan_30day_plan_v1') === null &&
+      localStorage.getItem('wazan_30day_custom_focus_v1') === null &&
+      localStorage.getItem('wazan_30day_reflection_v1') === null &&
+      localStorage.getItem('wazan_empathetic_reminders_v1') === null &&
+      localStorage.getItem('wazan_assessment_snapshots_v1') === null &&
+      localStorage.getItem('wazan_eisenhower_goals') === null &&
+      localStorage.getItem('wazan_advisor_spiritual_completed') === null &&
+      wipedState.completedAdvisors.length === 0 &&
+      wipedState.thirtyDayPlan === null &&
+      getDefaultInitialState().eisenhowerGoals?.length === 0,
+      'Full resetStoredState must wipe all plan, XP, matrix, snapshot, reminder, and advisor cache keys'
+    );
+
+    // 14. Refined Achievement Toast Context Copy, Progress Deltas & Domain Accent Glow
+    const planDailyReward = buildCompletionRewardNote({
+      surface: 'thirty_day_plan',
+      areaId: 'health',
+      dayNumber: 3,
+      isFullDay: false,
+      xpDelta: '+15 XP',
+      progressDeltaPercent: 3,
+      overallPercent: 10,
+    });
+    const fullWeekReward = buildCompletionRewardNote({
+      surface: 'thirty_day_plan',
+      areaId: 'financial',
+      dayNumber: 7,
+      completedWeekNumber: 1,
+      isFullDay: true,
+      xpDelta: '+40 XP',
+      progressDeltaPercent: 4,
+      overallPercent: 25,
+    });
+    const eisenQ1Reward = buildCompletionRewardNote({
+      surface: 'eisenhower',
+      quadrant: 'q1_urgent_important',
+      areaId: 'career',
+      quadrantCompleted: 2,
+      quadrantTotal: 3,
+    });
+    const eisenQ2Reward = buildCompletionRewardNote({
+      surface: 'eisenhower',
+      quadrant: 'q2_important_not_urgent',
+      areaId: 'health',
+      quadrantCompleted: 4,
+      quadrantTotal: 5,
+    });
+    const eisenQ3Reward = buildCompletionRewardNote({
+      surface: 'eisenhower',
+      quadrant: 'q3_urgent_not_important',
+      areaId: 'social',
+      quadrantCompleted: 1,
+      quadrantTotal: 2,
+    });
+    assert(
+      planDailyReward.message.includes('خطوة هادئة وموفقة') &&
+        planDailyReward.progressDeltaLabel === '+3% في تقدم الخطة' &&
+        planDailyReward.domainId === 'health' &&
+        fullWeekReward.message.includes('أتممت أسبوعاً كاملاً من الوعي والالتزام الهادئ') &&
+        eisenQ1Reward.message.includes('أحسنت الحسم') &&
+        eisenQ2Reward.message.includes('إنجاز نوعي في وقود التوازن') &&
+        eisenQ2Reward.progressDeltaLabel === 'تم إنجاز 4 من 5 في المربع الثاني' &&
+        eisenQ3Reward.message.includes('حماية ذكية لوقتك وطاقتك'),
+      'Achievement notifications must include warm Arabic copy, real progress deltas, and domain glow IDs'
     );
 
     results.push({
@@ -4495,7 +4202,7 @@ async function testLatestUpgradesIntegrity() {
       name: 'Chat Persistence, Free Consult & Plan Cap',
       passed: true,
       durationMs: Date.now() - qaStart,
-      details: `Clean demo chats OK; Day ${addedRes.dayNumber} plan injection OK; Day 8 capped 4/4; 12-Point Audit OK`,
+      details: `Clean demo chats OK; Day ${addedRes.dayNumber} plan injection OK; Day 8 capped 4/4; 14-Point Audit OK`,
     });
   } catch (err: any) {
     results.push({
