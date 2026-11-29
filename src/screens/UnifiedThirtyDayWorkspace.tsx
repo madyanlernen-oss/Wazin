@@ -16,6 +16,7 @@ interface UnifiedThirtyDayWorkspaceProps {
   activeTab: UnifiedPlanTab;
   onSelectTab: (tab: UnifiedPlanTab) => void;
   scores: Record<LifeAreaId, number>;
+  completedStations?: number;
   onNavigate: (screen: Screen) => void;
   eisenhowerGoals?: EisenhowerGoalItem[];
   onUpdateEisenhowerGoals: (goals: EisenhowerGoalItem[]) => void;
@@ -30,6 +31,7 @@ export const UnifiedThirtyDayWorkspace: React.FC<UnifiedThirtyDayWorkspaceProps>
   activeTab,
   onSelectTab,
   scores,
+  completedStations,
   onNavigate,
   eisenhowerGoals,
   onUpdateEisenhowerGoals,
@@ -93,6 +95,7 @@ export const UnifiedThirtyDayWorkspace: React.FC<UnifiedThirtyDayWorkspaceProps>
         {activeTab === 'plan' ? (
           <ThirtyDayPlanScreen
             scores={scores}
+            completedStations={completedStations}
             onNavigate={onNavigate}
             theme={theme}
           />
@@ -102,6 +105,7 @@ export const UnifiedThirtyDayWorkspace: React.FC<UnifiedThirtyDayWorkspaceProps>
             onUpdateGoals={onUpdateEisenhowerGoals}
             directorReport={directorReport}
             scores={scores}
+            completedStations={completedStations}
             userProfile={userProfile}
             onNavigateToAssessment={onNavigateToAssessment}
             onNavigateToDirector={onNavigateToDirector}

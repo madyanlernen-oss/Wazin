@@ -689,8 +689,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         }
       </div >
 
-      {/* Calm Daily Pulse on App Entry when 30-Day Plan is active */}
-      {!isDemoMode && thirtyDayPlan && (
+      {/* Calm Daily Pulse on App Entry when 30-Day Plan is active and at least 1 station evaluated */}
+      {!isBrandNewUser && !isDemoMode && thirtyDayPlan && (
         <DailyPulseCard
           pulse={buildThirtyDayDailyPulse(thirtyDayPlan, reminderPrefs)}
           preferences={reminderPrefs}
@@ -700,11 +700,50 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         />
       )}
 
-      {/* Dr. Hani Immediate Executive Guidance Card (توجيه تنفيذي فوري للـ 24 ساعة القادمة) */}
-      < div
-        className="relative overflow-hidden bg-gradient-to-r from-teal-500/10 via-emerald-500/5 to-cyan-500/10 dark:from-teal-950/40 dark:via-emerald-950/30 dark:to-cyan-950/40 border-2 border-emerald-300/80 dark:border-emerald-800/80 rounded-3xl p-6 sm:p-7 shadow-xs transition-all text-right"
-        dir="rtl"
-      >
+      {/* Executive AI Guidance Card (Gated cleanly when 0/8 stations completed) */}
+      {isBrandNewUser ? (
+        <div
+          className="relative overflow-hidden bg-white dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-xs transition-all text-right"
+          dir="rtl"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-[#0B6E72]/10 dark:bg-cyan-950/60 text-[#0B6E72] dark:text-cyan-300 border border-[#0B6E72]/20 dark:border-cyan-800/50 flex items-center justify-center flex-shrink-0">
+                <Compass className="w-6 h-6" />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-black px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-[#0F172A] dark:text-slate-200 border border-slate-200 dark:border-slate-700">
+                    محطات التقييم (<span dir="ltr" style={{ unicodeBidi: 'isolate' }}>0 / 8</span>)
+                  </span>
+                </div>
+                <h3 className="text-base sm:text-lg font-black text-[#0F172A] dark:text-white">
+                  أكمل محطة التقييم الأولى لتفعيل التوجيهات والخطط الذكية
+                </h3>
+                <p className="text-xs sm:text-sm text-[#475569] dark:text-slate-300 max-w-3xl leading-relaxed">
+                  لا نعرض أي توصيات من المستشارين أو خطط مسبقة قبل سماع إجاباتك الحقيقية. فور إتمام أول محطة ستظهر لك التوصيات المخصصة وخطة الـ 30 يوماً.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 self-end md:self-center flex-shrink-0">
+              <button
+                type="button"
+                onClick={onStartEvaluation}
+                className="px-5 py-3 rounded-2xl bg-[#0B6E72] hover:bg-[#09575A] dark:bg-[#0E7490] dark:hover:bg-[#0891B2] text-white font-black text-xs sm:text-sm shadow-md transition-all flex items-center gap-2 cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-white" />
+                <span>بدء التقييم التأسيسي الآن (<span dir="ltr" style={{ unicodeBidi: 'isolate' }}>0 / 8</span>)</span>
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div
+          className="relative overflow-hidden bg-gradient-to-r from-teal-500/10 via-emerald-500/5 to-cyan-500/10 dark:from-teal-950/40 dark:via-emerald-950/30 dark:to-cyan-950/40 border-2 border-emerald-300/80 dark:border-emerald-800/80 rounded-3xl p-6 sm:p-7 shadow-xs transition-all text-right"
+          dir="rtl"
+        >
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="flex items-start gap-4">
             <div className="w-12 h-12 rounded-2xl bg-emerald-600 dark:bg-emerald-500 text-white flex items-center justify-center flex-shrink-0 shadow-md">
@@ -781,6 +820,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           </div>
         </div>
       </div >
+      )}
 
       {/* Main Section: Interactive Radar Life Wheel + Inspector */}
       < div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start" >

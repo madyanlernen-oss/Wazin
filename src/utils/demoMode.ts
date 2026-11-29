@@ -277,22 +277,14 @@ export const DEMO_ADVISOR_CHATS: Record<string, ChatMessage[]> = {};
 export function activateDemoMode(): StoredAppState {
   const sampleAnswers: Record<string, any> = {};
 
-  // Generate 30-day interactive plan with the first 12 days completed as historical momentum
-  const plan = generateThirtyDayPlan(DEMO_SCORES);
-  if (plan && Array.isArray(plan.days)) {
-    plan.days = plan.days.map((day, idx) => {
-      if (idx < 12) {
-        return {
-          ...day,
-          isCompleted: true,
-          completedAt: Date.now() - (12 - idx) * 86400000,
-        };
-      }
-      return day;
-    });
-    plan.currentDay = 13;
-    plan.isDemoPlan = true;
-    saveThirtyDayPlanToStorage(plan);
+  // Start clean at 0/8 without pre-seeded 30-Day Plan progress (Day 13 / 300 XP) or fabricated matrix items
+  try {
+    localStorage.removeItem('wazan_30day_plan_v1');
+    localStorage.removeItem('wazan_30day_custom_focus_v1');
+    localStorage.removeItem('wazan_30day_reflection_v1');
+    localStorage.removeItem('wazan_empathetic_reminders_v1');
+  } catch {
+    // ignore
   }
 
   const demoState: StoredAppState = {
@@ -318,7 +310,7 @@ export function activateDemoMode(): StoredAppState {
       social: [],
       health: [],
     },
-    eisenhowerGoals: DEMO_EISENHOWER_GOALS,
+    eisenhowerGoals: [],
     completedAdvisors: [], // Start with 0/8 completed for live demonstration
     completedDates: {},
     hasCompletedBaseline: true, // Baseline is completed so user is in regular active weekly check-in mode
@@ -326,17 +318,17 @@ export function activateDemoMode(): StoredAppState {
     directorReport: null,
     lastActiveScreen: 'onboarding', // Take the presenter straight into the live interactive station
     selectedAdvisorId: 'spiritual',
-    thirtyDayPlan: plan,
+    thirtyDayPlan: null,
   };
 
-  // Persist demo state
+  // Persist clean 0/8 demo state
   saveStoredState(demoState);
   saveStoredUser(DEMO_USER_PROFILE);
 
   try {
     localStorage.setItem(DEMO_STORAGE_FLAG_KEY, 'true');
     localStorage.setItem('wazan_advisor_chats', JSON.stringify(DEMO_ADVISOR_CHATS));
-    localStorage.setItem('wazan_eisenhower_goals', JSON.stringify(DEMO_EISENHOWER_GOALS));
+    localStorage.setItem('wazan_eisenhower_goals', JSON.stringify([]));
     localStorage.setItem('wazan_eisenhower_timeframe', 'weekly');
     localStorage.setItem('wazan_ai_mode', 'balanced');
     // Clear any previous station cache so the spiritual station starts fresh
@@ -365,13 +357,10 @@ export function isDemoModeActive(): boolean {
 export function exitDemoMode(): void {
   try {
     localStorage.removeItem(DEMO_STORAGE_FLAG_KEY);
-    const rawPlan = localStorage.getItem('wazan_30day_plan_v1');
-    if (rawPlan) {
-      const parsedPlan = JSON.parse(rawPlan);
-      if (parsedPlan && parsedPlan.isDemoPlan === true) {
-        localStorage.removeItem('wazan_30day_plan_v1');
-      }
-    }
+    localStorage.removeItem('wazan_30day_plan_v1');
+    localStorage.removeItem('wazan_30day_custom_focus_v1');
+    localStorage.removeItem('wazan_30day_reflection_v1');
+    localStorage.removeItem('wazan_empathetic_reminders_v1');
   } catch {
     // ignore
   }

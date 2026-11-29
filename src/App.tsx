@@ -36,6 +36,7 @@ import {
   saveStoredUser,
   migrateLegacyStorage,
   cleanupStoredUserPasswords,
+  purgeSessionArtifactsStorage,
   resetStoredState,
   StoredAppState,
   setCoordinatorUnlockedInStorage,
@@ -197,20 +198,10 @@ export default function App() {
   // Handler: Switch from Demo Mode to a fresh profile
   const handleStartFreshProfile = () => {
     exitDemoMode();
-    clearThirtyDayPlanFromStorage();
-    setCoordinatorUnlockedInStorage(false);
-    clearChatHistoryFromStorage(undefined, WAZAN_CHAT_HISTORY_KEY);
-    clearChatHistoryFromStorage(undefined, WAZAN_ADVISOR_CHATS_KEY);
-    try {
-      localStorage.removeItem(WAZAN_EVAL_ACTIVE_DOMAIN_KEY);
-      localStorage.removeItem('wazan_dashboard_active_tab_v1');
-      localStorage.removeItem('wazan_advisor_chats');
-      localStorage.removeItem('wazan_added_goals');
-      localStorage.removeItem('wazan_added_plan_goals');
-    } catch {
-      // ignore
-    }
+    purgeSessionArtifactsStorage();
+    clearStoredAssessmentSnapshots();
     setIsDemoMode(false);
+    setWeeklySessionKey((k) => k + 1);
     const fresh = getDefaultInitialState();
     setAppState(fresh);
     saveStoredState(fresh);
@@ -247,22 +238,10 @@ export default function App() {
       setIsDemoMode(true);
     } else {
       exitDemoMode();
-      clearThirtyDayPlanFromStorage();
-      clearChatHistoryFromStorage(undefined, WAZAN_CHAT_HISTORY_KEY);
-      clearChatHistoryFromStorage(undefined, WAZAN_ADVISOR_CHATS_KEY);
-      try {
-        localStorage.removeItem(WAZAN_EVAL_ACTIVE_DOMAIN_KEY);
-        localStorage.removeItem('wazan_advisor_chats');
-        localStorage.removeItem('wazan_added_goals');
-        localStorage.removeItem('wazan_added_plan_goals');
-        localStorage.removeItem('wazan_eisenhower_goals');
-        localStorage.removeItem('wazan_eval_chats');
-        localStorage.removeItem('wazan_eval_insights');
-      } catch {
-        // ignore
-      }
+      purgeSessionArtifactsStorage();
       setIsDemoMode(false);
       clearStoredAssessmentSnapshots();
+      setWeeklySessionKey((k) => k + 1);
       const fresh = getDefaultInitialState();
       setAppState({
         ...fresh,
@@ -550,6 +529,8 @@ export default function App() {
         answers: {},
         scores: resetScores as Record<LifeAreaId, number>,
         goals: resetGoals as Record<LifeAreaId, string[]>,
+        eisenhowerGoals: [],
+        thirtyDayPlan: null,
         directorReport: null,
         selectedAdvisorId: 'spiritual',
       };
@@ -557,19 +538,10 @@ export default function App() {
       return nextState;
     });
 
-    clearThirtyDayPlanFromStorage();
-    setCoordinatorUnlockedInStorage(false);
+    purgeSessionArtifactsStorage();
+    clearStoredAssessmentSnapshots();
     saveStoredDashboardTab('dashboard');
-    clearChatHistoryFromStorage(undefined, WAZAN_CHAT_HISTORY_KEY);
-    clearChatHistoryFromStorage(undefined, WAZAN_ADVISOR_CHATS_KEY);
-    try {
-      localStorage.removeItem(WAZAN_EVAL_ACTIVE_DOMAIN_KEY);
-      localStorage.removeItem('wazan_eval_chats');
-      localStorage.removeItem('wazan_eval_insights');
-      localStorage.removeItem('wazan_current_eval_advisor');
-    } catch {
-      // ignore
-    }
+    setWeeklySessionKey((k) => k + 1);
 
     navigateTo('onboarding');
   };
@@ -688,24 +660,17 @@ export default function App() {
     }));
   };
 
-  // Handler: Reset Profile
+  // Handler: Reset Profile (Full Clean Wipe across all storage keys)
   const handleResetProfile = () => {
     exitDemoMode();
     clearStoredAssessmentSnapshots();
+    resetStoredState();
     setIsDemoMode(false);
     setCoordinatorUnlockedInStorage(false);
+    setWeeklySessionKey((k) => k + 1);
     const fresh = getDefaultInitialState();
     setAppState(fresh);
-    resetStoredState();
     saveStoredState(fresh);
-    try {
-      localStorage.removeItem('wazan_dashboard_active_tab_v1');
-      localStorage.removeItem('wazan_advisor_chats');
-      localStorage.removeItem('wazan_added_goals');
-      localStorage.removeItem('wazan_added_plan_goals');
-    } catch {
-      // ignore
-    }
     setActiveScreen('landing');
   };
 
@@ -903,6 +868,7 @@ export default function App() {
               activeTab={activeScreen === 'goals_matrix' ? 'matrix' : 'plan'}
               onSelectTab={(tab) => setActiveScreen(tab === 'matrix' ? 'goals_matrix' : 'thirty_day_plan')}
               scores={appState.scores}
+              completedStations={appState.completedAdvisors.length}
               onNavigate={(screen) => setActiveScreen(screen)}
               eisenhowerGoals={appState.eisenhowerGoals}
               onUpdateEisenhowerGoals={(updated) =>
