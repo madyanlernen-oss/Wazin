@@ -60,6 +60,16 @@ import {
   normalizeSuggestionText,
 } from '../src/utils/dynamicSuggestions';
 import {
+  getSpeechRecognitionConstructor,
+  isOnDeviceSpeechAvailable,
+  stopAudioMediaStream,
+  extractTranscriptParts,
+  mergeTranscriptWithBase,
+  evaluateSpeechNetworkError,
+  mapMicrophonePermissionError,
+  mapSpeechRecognitionError,
+} from '../src/utils/speechRecognition';
+import {
   extractPriorityDomains,
   getPrioritizedScoredDomains,
   generateThirtyDayPlan,
@@ -4258,6 +4268,107 @@ function printReport(totalDurationMs: number) {
   }
 }
 
+async function testSpeechRecognitionResilience() {
+  const start = Date.now();
+  try {
+    // 1. Constructor resolution across standard, webkit prefix, and unsupported browsers
+    const FakeStd = function () {} as any;
+    const FakeWebkit = function () {} as any;
+    assert(getSpeechRecognitionConstructor({ SpeechRecognition: FakeStd }) === FakeStd, 'Should prefer standard SpeechRecognition');
+    assert(getSpeechRecognitionConstructor({ webkitSpeechRecognition: FakeWebkit }) === FakeWebkit, 'Should fallback to webkitSpeechRecognition');
+    assert(getSpeechRecognitionConstructor({}) === null, 'Should return null when unsupported');
+
+    // 2. Network error resilience: retry once when online, surface notice when retry exhausted or offline
+    const firstOnlineNetErr = evaluateSpeechNetworkError({
+      retryCount: 0,
+      isNavigatorOnline: true,
+      onDeviceAvailable: false,
+    });
+    assert(firstOnlineNetErr.shouldRetry === true && firstOnlineNetErr.userMessage === null, 'First online network error must trigger silent retry');
+
+    const secondOnlineNetErr = evaluateSpeechNetworkError({
+      retryCount: 1,
+      isNavigatorOnline: true,
+      onDeviceAvailable: false,
+    });
+    assert(
+      secondOnlineNetErr.shouldRetry === false &&
+        Boolean(secondOnlineNetErr.userMessage?.includes('تعذر الاتصال بخدمة التعرف الصوتي')),
+      'Second network error must show clear Arabic connection error'
+    );
+
+    const offlineNoLocal = evaluateSpeechNetworkError({
+      retryCount: 0,
+      isNavigatorOnline: false,
+      onDeviceAvailable: false,
+    });
+    assert(
+      offlineNoLocal.shouldRetry === false && Boolean(offlineNoLocal.userMessage?.includes('غير متصل بالإنترنت')),
+      'Offline without on-device pipeline must report offline notice immediately'
+    );
+
+    const offlineWithLocal = evaluateSpeechNetworkError({
+      retryCount: 0,
+      isNavigatorOnline: false,
+      onDeviceAvailable: true,
+    });
+    assert(offlineWithLocal.shouldRetry === true, 'Offline with on-device pipeline available should attempt local fallback');
+
+    const localAvailable = await isOnDeviceSpeechAvailable(
+      Object.assign(function () {} as any, { available: async () => 'available' }),
+      'ar-SA'
+    );
+    assert(localAvailable === true, 'Should detect on-device availability when status is available');
+
+    // 3. Transcript extraction & merging
+    const { finalText, interimText } = extractTranscriptParts({
+      length: 2,
+      0: { isFinal: true, length: 1, 0: { transcript: '  أشعر بضغط في العمل  ' } },
+      1: { isFinal: false, length: 1, 0: { transcript: 'وأريد تنظيم وقتي' } },
+    });
+    assert(finalText === 'أشعر بضغط في العمل' && interimText === 'وأريد تنظيم وقتي', 'Must separate final and interim transcript segments');
+    assert(
+      mergeTranscriptWithBase('مرحباً،', finalText, interimText) === 'مرحباً، أشعر بضغط في العمل وأريد تنظيم وقتي',
+      'Must merge base text with finalized and interim speech cleanly'
+    );
+
+    // 4. Permission error mapping & stream track cleanup
+    assert(
+      Boolean(mapMicrophonePermissionError({ name: 'NotAllowedError' })?.includes('تم رفض إذن الميكروفون')),
+      'NotAllowedError must map to Arabic mic permission message'
+    );
+    assert(mapMicrophonePermissionError({ name: 'AbortError' }) === null, 'AbortError should not display an error alert');
+    assert(
+      mapSpeechRecognitionError('audio-capture').includes('ميكروفون صالح'),
+      'audio-capture must map to Arabic hardware notice'
+    );
+
+    let stoppedTracks = 0;
+    stopAudioMediaStream({
+      getTracks: () => [{ stop: () => { stoppedTracks += 1; } }, { stop: () => { stoppedTracks += 1; } }],
+    } as unknown as MediaStream);
+    assert(stoppedTracks === 2, 'stopAudioMediaStream must stop all tracks');
+
+    results.push({
+      suite: 'Voice Recognition',
+      domain: 'Speech STT',
+      name: 'Constructor, Retry, Permission & Merge',
+      passed: true,
+      durationMs: Date.now() - start,
+      details: 'Webkit prefix, 1x network retry, offline/on-device gate, getUserMedia errors & track cleanup OK',
+    });
+  } catch (err: any) {
+    results.push({
+      suite: 'Voice Recognition',
+      domain: 'Speech STT',
+      name: 'Constructor, Retry, Permission & Merge',
+      passed: false,
+      durationMs: Date.now() - start,
+      message: err.message,
+    });
+  }
+}
+
 // ==========================================
 // Main Runner Execution
 // ==========================================
@@ -4276,6 +4387,7 @@ async function main() {
   await testStep2GuardrailsAndSessionIsolation();
   await testStep3PlanAndArabicPdfExport();
   await testLatestUpgradesIntegrity();
+  await testSpeechRecognitionResilience();
 
   if (isLiveMode) {
     await testLiveGeminiScenarios();

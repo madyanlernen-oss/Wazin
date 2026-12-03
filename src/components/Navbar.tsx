@@ -1,16 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  LayoutDashboard,
-  MessageSquare,
-  ClipboardList,
-  GitCompare,
-  Target,
   RotateCcw,
   LogOut,
   LogIn,
-  Sun,
-  Moon,
   Sparkles,
+  Menu,
+  X,
 } from 'lucide-react';
 import { Screen, UserProfile } from '../types/lifeBalance';
 import { WazanLogo } from './WazanLogo';
@@ -30,19 +25,30 @@ interface NavbarProps {
   onToggleTheme?: () => void;
 }
 
-// 8. HeaderShell wrapper for consistent sticky header styling
+const LANDING_NAV_SECTIONS = [
+  { id: 'hero', label: 'الرئيسية' },
+  { id: 'video', label: 'الفيديو' },
+  { id: 'model', label: 'النموذج' },
+  { id: 'wheel', label: 'العجلة' },
+  { id: 'scale', label: 'المقياس' },
+  { id: 'advisors', label: 'المستشارون' },
+  { id: 'features', label: 'المميزات' },
+] as const;
+
 interface HeaderShellProps {
   children: React.ReactNode;
 }
 
 const HeaderShell: React.FC<HeaderShellProps> = ({ children }) => (
-  <header className="sticky top-0 z-40 bg-white/92 dark:bg-[#07111c]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-xs transition-colors">
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-2">
+  <header
+    dir="rtl"
+    className="sticky top-0 z-40 bg-white/92 dark:bg-[#07111c]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-2xs transition-colors"
+  >
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-3">
       {children}
     </div>
   </header>
 );
-
 
 export const Navbar: React.FC<NavbarProps> = ({
   currentScreen,
@@ -56,6 +62,92 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleTheme,
 }) => {
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [activeLandingSection, setActiveLandingSection] = useState<string>('hero');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const isLandingView = currentScreen === 'landing';
+
+  const scrollToLandingSection = (sectionId: string) => {
+    setMobileMenuOpen(false);
+    const el = document.getElementById(sectionId);
+    if (!el) return;
+    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  };
+
+  // Scroll-spy for the unified landing navigation links
+  useEffect(() => {
+    if (!isLandingView) {
+      setMobileMenuOpen(false);
+      return;
+    }
+
+    const sectionIds = LANDING_NAV_SECTIONS.map((s) => s.id);
+
+    const handleWindowScroll = () => {
+      if (window.scrollY < 160) {
+        setActiveLandingSection('hero');
+        return;
+      }
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 80) {
+        setActiveLandingSection('features');
+      }
+    };
+
+    window.addEventListener('scroll', handleWindowScroll, { passive: true });
+    handleWindowScroll();
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (window.scrollY < 160) {
+          setActiveLandingSection('hero');
+          return;
+        }
+
+        let bestSection = '';
+        let minDistance = Infinity;
+
+        sectionIds.forEach((id) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= 220 && rect.bottom >= 90) {
+            const dist = Math.abs(rect.top - 88);
+            if (dist < minDistance) {
+              minDistance = dist;
+              bestSection = id;
+            }
+          }
+        });
+
+        if (bestSection) {
+          setActiveLandingSection(bestSection);
+        } else {
+          const intersecting = entries.find((e) => e.isIntersecting);
+          if (intersecting?.target?.id) {
+            setActiveLandingSection(intersecting.target.id);
+          }
+        }
+      },
+      {
+        rootMargin: '-84px 0px -55% 0px',
+        threshold: [0, 0.2, 0.5, 0.8],
+      },
+    );
+
+    sectionIds.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', handleWindowScroll);
+    };
+  }, [isLandingView]);
 
   // 1. Dedicated login page state: logo button + theme toggle
   if (currentScreen === 'login') {
@@ -75,50 +167,132 @@ export const Navbar: React.FC<NavbarProps> = ({
     );
   }
 
-  // 2. Landing page / Unauthenticated guest state
-  if (!userProfile) {
+  // 2. Unified Single-Row Landing / Guest Header
+  if (isLandingView || !userProfile) {
     return (
-      <HeaderShell>
-        <button
-          type="button"
-          onClick={() => onNavigate('landing')}
-          aria-label="وزان، الصفحة الرئيسية"
-          className="cursor-pointer transition-transform motion-safe:hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400 rounded-xl"
-        >
-          <WazanLogo size="md" />
-        </button>
-
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Theme toggle with clean icon */}
-          <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
-
-          {/* Secondary Outline CTA: تسجيل الدخول */}
+      <header
+        dir="rtl"
+        className="sticky top-0 z-40 bg-white/90 dark:bg-[#07111c]/92 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/90 shadow-2xs transition-colors"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between gap-3">
+          {/* Right (start in RTL): Wazan Logo */}
           <button
             type="button"
-            onClick={() => {
-              if (onNavigateToAuth) onNavigateToAuth('login');
-              else onNavigate('login');
-            }}
-            className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 min-h-[42px] rounded-xl bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60 text-[#0F172A] dark:text-slate-200 border border-slate-300 dark:border-slate-700 hover:border-[#0F6E6E] dark:hover:border-cyan-400 text-xs sm:text-sm font-bold transition-all motion-safe:hover:scale-[1.02] active:scale-95 cursor-pointer shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400"
+            onClick={() => (isLandingView ? scrollToLandingSection('hero') : onNavigate('landing'))}
+            aria-label="وزان، الصفحة الرئيسية"
+            className="cursor-pointer transition-transform motion-safe:hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400 rounded-xl flex-shrink-0"
           >
-            <LogIn className="w-4 h-4 text-[#0F6E6E] dark:text-cyan-400" aria-hidden="true" />
-            <span>تسجيل الدخول</span>
+            <WazanLogo size="md" />
           </button>
 
-          {/* Primary Filled CTA: ابدأ الآن */}
-          <button
-            type="button"
-            onClick={() => {
-              if (onNavigateToAuth) onNavigateToAuth('signup');
-              else onNavigate('login');
-            }}
-            className="flex items-center gap-1.5 px-4 sm:px-5 py-2 min-h-[42px] rounded-xl bg-[#0F6E6E] hover:bg-[#0B5454] dark:bg-cyan-600 dark:hover:bg-cyan-500 text-white text-xs sm:text-sm font-black transition-all motion-safe:hover:scale-105 active:scale-95 cursor-pointer shadow-md shadow-teal-900/15 hover:shadow-lg hover:shadow-teal-900/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E6E] dark:focus-visible:ring-cyan-400"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-cyan-200" aria-hidden="true" />
-            <span>ابدأ الآن</span>
-          </button>
+          {/* Center: Clean Section Navigation Links */}
+          {isLandingView && (
+            <nav
+              aria-label="أقسام الصفحة الرئيسية"
+              className="hidden lg:flex items-center justify-center gap-1"
+            >
+              {LANDING_NAV_SECTIONS.map((section) => {
+                const isActive = activeLandingSection === section.id;
+                return (
+                  <button
+                    key={section.id}
+                    type="button"
+                    onClick={() => scrollToLandingSection(section.id)}
+                    aria-current={isActive ? 'true' : undefined}
+                    className={`relative px-3 py-2 min-h-[40px] rounded-xl text-sm transition-all duration-200 cursor-pointer select-none whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E6E] dark:focus-visible:ring-cyan-400 ${
+                      isActive
+                        ? 'text-[#0F6E6E] dark:text-[#22D3EE] font-black bg-[#0F6E6E]/8 dark:bg-cyan-500/10'
+                        : 'text-[#475569] dark:text-slate-300 font-bold hover:text-[#0F172A] dark:hover:text-white hover:bg-slate-100/70 dark:hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <span>{section.label}</span>
+                    {isActive && (
+                      <span
+                        className="absolute bottom-1 left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-[#0F6E6E] dark:bg-[#22D3EE]"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+
+          {/* Left (end in RTL): Theme Toggle, Outline Login, Primary Teal Start CTA */}
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
+            <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
+
+            {/* Subtle Outline CTA: تسجيل الدخول */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onNavigateToAuth) onNavigateToAuth('login');
+                else onNavigate('login');
+              }}
+              className="flex items-center gap-1.5 px-3 sm:px-4 py-2 min-h-[42px] rounded-xl bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60 text-[#0F172A] dark:text-slate-200 border border-slate-300/90 dark:border-slate-700 hover:border-[#0F6E6E] dark:hover:border-cyan-400 text-xs sm:text-sm font-bold transition-all motion-safe:hover:scale-[1.02] active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400"
+            >
+              <LogIn className="w-4 h-4 text-[#0F6E6E] dark:text-cyan-400" aria-hidden="true" />
+              <span className="hidden sm:inline">تسجيل الدخول</span>
+              <span className="sm:hidden">دخول</span>
+            </button>
+
+            {/* Primary Filled Teal CTA: ابدأ الآن */}
+            <button
+              type="button"
+              onClick={() => {
+                if (onNavigateToAuth) onNavigateToAuth('signup');
+                else onNavigate('login');
+              }}
+              className="flex items-center gap-1.5 px-4 sm:px-5 py-2 min-h-[42px] rounded-xl bg-[#0F6E6E] hover:bg-[#0B5454] dark:bg-cyan-600 dark:hover:bg-cyan-500 text-white text-xs sm:text-sm font-black transition-all motion-safe:hover:scale-[1.03] active:scale-95 cursor-pointer shadow-md shadow-teal-900/15 hover:shadow-lg hover:shadow-teal-900/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E6E] dark:focus-visible:ring-cyan-400"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-cyan-200" aria-hidden="true" />
+              <span>ابدأ الآن</span>
+            </button>
+
+            {/* Compact Mobile Menu Toggle for section links (< lg) */}
+            {isLandingView && (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                aria-expanded={mobileMenuOpen}
+                aria-label={mobileMenuOpen ? 'إغلاق قائمة الأقسام' : 'فتح قائمة الأقسام'}
+                className="lg:hidden min-w-[42px] min-h-[42px] w-[42px] h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 flex items-center justify-center cursor-pointer transition-colors hover:border-[#0F6E6E] dark:hover:border-cyan-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400"
+              >
+                {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              </button>
+            )}
+          </div>
         </div>
-      </HeaderShell>
+
+        {/* Mobile Section Drawer (only opens on click on < lg screens) */}
+        {isLandingView && mobileMenuOpen && (
+          <nav
+            aria-label="أقسام الصفحة الرئيسية للجوال"
+            className="lg:hidden border-t border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-[#07111c]/95 backdrop-blur-md px-4 py-3 animate-fadeIn"
+          >
+            <div className="flex flex-wrap items-center gap-1.5">
+              {LANDING_NAV_SECTIONS.map((section) => {
+                const isActive = activeLandingSection === section.id;
+                return (
+                  <button
+                    key={section.id}
+                    type="button"
+                    onClick={() => scrollToLandingSection(section.id)}
+                    aria-current={isActive ? 'true' : undefined}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#0F6E6E] dark:bg-cyan-600 text-white font-black'
+                        : 'bg-slate-100/80 dark:bg-slate-800/70 text-[#334155] dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {section.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        )}
+      </header>
     );
   }
 
@@ -160,11 +334,9 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <item.icon className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
-              {/* 15. Responsive label collapse: below 640px icon-only with sr-only, short label on sm, full on md */}
               <span className="sr-only sm:not-sr-only sm:inline md:hidden">{item.shortLabel}</span>
               <span className="sr-only md:not-sr-only md:inline">{item.label}</span>
 
-              {/* 3. Completed Count Badge (n/8) */}
               {hasBadge && (
                 <span
                   dir="ltr"
@@ -183,7 +355,6 @@ export const Navbar: React.FC<NavbarProps> = ({
       <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
         <ThemeToggle theme={theme} onToggleTheme={onToggleTheme} />
 
-        {/* 5. Safe Unicode user avatar & name display (removed hardcoded "نشط الآن") */}
         <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 min-h-[44px] rounded-xl shadow-xs">
           <div className="w-6 h-6 rounded-lg bg-[#0B6E72]/15 dark:bg-cyan-500/20 border border-[#0B6E72]/20 dark:border-cyan-500/30 flex items-center justify-center text-xs text-[#0B6E72] dark:text-cyan-300 font-black">
             {Array.from(userProfile.name.trim())[0] ?? '؟'}
@@ -193,7 +364,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           </span>
         </div>
 
-        {/* 11 & 14. Reset Button with 44x44px target, text-slate-600/400 contrast */}
         <button
           type="button"
           onClick={() => setShowResetConfirm(true)}
@@ -204,7 +374,6 @@ export const Navbar: React.FC<NavbarProps> = ({
           <RotateCcw className="w-4 h-4" aria-hidden="true" />
         </button>
 
-        {/* 13 & 14. Sign Out button with motion-safe transition */}
         <button
           type="button"
           onClick={onSignOut}
@@ -217,7 +386,6 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
       </div>
 
-      {/* 2. Reusable Native Accessible HTML5 ConfirmDialog */}
       <ConfirmDialog
         open={showResetConfirm}
         title="تأكيد إعادة تعيين التقييم"

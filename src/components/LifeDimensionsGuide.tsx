@@ -144,7 +144,7 @@ export const LifeDimensionsGuide: React.FC<LifeDimensionsGuideProps> = ({
       className="mt-14 pt-12 border-t border-slate-200/90 dark:border-slate-800 max-w-5xl mx-auto space-y-12 text-right transition-colors"
     >
       {/* 1. Header & Main Concept (Interactive Model Section) */}
-      <div id="model" className="scroll-mt-36 space-y-6">
+      <div id="model" className="scroll-mt-24 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-xs font-bold text-[#0B6E72] dark:text-cyan-400 shadow-xs">
             <Scale className="w-4 h-4 text-[#8A5A00] dark:text-amber-400" aria-hidden="true" />
@@ -333,7 +333,7 @@ export const LifeDimensionsGuide: React.FC<LifeDimensionsGuideProps> = ({
       </div>
 
       {/* 2. Interactive Arabic Life Wheel & 8 Dimensions Breakdown */}
-      <div id="wheel" className="scroll-mt-36 space-y-12">
+      <div id="wheel" className="scroll-mt-24 space-y-12">
         <InteractiveLifeWheel onNavigateToAuth={onNavigateToAuth} theme={theme} />
 
         {/* 3. The 8 Dimensions Breakdown */}
@@ -398,7 +398,7 @@ export const LifeDimensionsGuide: React.FC<LifeDimensionsGuideProps> = ({
       </div>
 
       {/* 4. How the Model Works & Rating Scale (1-10) */}
-      <div id="scale" className="scroll-mt-36 bg-white dark:bg-[#0c1827] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 transition-colors">
+      <div id="scale" className="scroll-mt-24 bg-white dark:bg-[#0c1827] border border-slate-200/90 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm space-y-6 transition-colors">
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B6E72]/10 dark:bg-cyan-950/60 border border-[#0B6E72]/20 dark:border-cyan-500/30 text-[#0B6E72] dark:text-cyan-300 text-xs font-bold mb-2">
             <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
