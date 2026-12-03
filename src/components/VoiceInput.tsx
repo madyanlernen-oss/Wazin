@@ -1,19 +1,91 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Mic, MicOff, AlertCircle, Loader2 } from 'lucide-react';
+import { Mic, Square, AlertCircle, Loader2, X } from 'lucide-react';
 import {
-  evaluateSpeechNetworkError,
-  extractTranscriptParts,
-  getSpeechRecognitionConstructor,
-  isOnDeviceSpeechAvailable,
+  blobToBase64,
+  checkAudioRecordingSupport,
+  formatRecordingDuration,
   mapMicrophonePermissionError,
-  mapSpeechRecognitionError,
+  mapTranscribeFailureMessage,
   mergeTranscriptWithBase,
-  SpeechRecognitionConstructor,
-  SpeechRecognitionErrorEventLike,
-  SpeechRecognitionEventLike,
-  SpeechRecognitionInstance,
+  normalizeRecordedAudioMimeType,
+  selectSupportedAudioMimeType,
   stopAudioMediaStream,
 } from '../utils/speechRecognition';
+
+export type VoiceInputFeedbackKind = 'recording' | 'transcribing' | 'error' | 'info';
+
+export interface VoiceInputFeedback {
+  kind: VoiceInputFeedbackKind;
+  message: string;
+}
+
+interface VoiceFeedbackBannerProps {
+  feedback: VoiceInputFeedback | null;
+  onDismiss?: () => void;
+}
+
+/**
+ * Non-overlapping in-flow feedback strip placed safely below the chat input row
+ * so warning or recording notices never cover the quick-reply suggestion pills above.
+ */
+export const VoiceFeedbackBanner: React.FC<VoiceFeedbackBannerProps> = ({
+  feedback,
+  onDismiss,
+}) => {
+  if (!feedback) return null;
+
+  const isError = feedback.kind === 'error';
+  const isInfo = feedback.kind === 'info';
+  const isTranscribing = feedback.kind === 'transcribing';
+
+  return (
+    <div
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
+      dir="rtl"
+      className={`mt-2 flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-bold border transition-all animate-fadeIn ${
+        isError
+          ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300/90 dark:border-amber-700/70'
+          : isInfo
+            ? 'bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-slate-300/80 dark:border-slate-700'
+            : isTranscribing
+              ? 'bg-teal-50 dark:bg-cyan-950/60 text-[#0F6E6E] dark:text-cyan-200 border-teal-200 dark:border-cyan-800/70'
+              : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-200 border-rose-200 dark:border-rose-800/70'
+      }`}
+    >
+      <div className="flex items-center gap-2 min-w-0">
+        {isError || isInfo ? (
+          <AlertCircle
+            className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0"
+            aria-hidden="true"
+          />
+        ) : isTranscribing ? (
+          <Loader2
+            className="w-4 h-4 animate-spin text-[#0F6E6E] dark:text-cyan-400 flex-shrink-0"
+            aria-hidden="true"
+          />
+        ) : (
+          <span className="relative flex h-2.5 w-2.5 flex-shrink-0" aria-hidden="true">
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-rose-600" />
+          </span>
+        )}
+        <span className="leading-snug">{feedback.message}</span>
+      </div>
+
+      {(isError || isInfo) && onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="إغلاق التنبيه"
+          className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer flex-shrink-0"
+        >
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+};
 
 interface VoiceInputProps {
   onTranscript: (text: string) => void;
@@ -21,11 +93,13 @@ interface VoiceInputProps {
   className?: string;
   disabled?: boolean;
   showStatusBadge?: boolean;
+  onFeedbackChange?: (feedback: VoiceInputFeedback | null) => void;
   resetKey?: string | number;
 }
 
-const ERROR_BANNER_TIMEOUT_MS = 5000;
-const STOP_FALLBACK_TIMEOUT_MS = 650;
+const MAX_RECORDING_SECONDS = 90;
+const MIN_AUDIO_BLOB_BYTES = 300;
+const FEEDBACK_AUTO_DISMISS_MS = 5500;
 
 export const VoiceInput: React.FC<VoiceInputProps> = ({
   onTranscript,
@@ -33,48 +107,70 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
   className = '',
   disabled = false,
   showStatusBadge = true,
+  onFeedbackChange,
   resetKey,
 }) => {
-  const [isSupported] = useState<boolean>(() => Boolean(getSpeechRecognitionConstructor()));
-  const [isStarting, setIsStarting] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [isSpeechActive, setIsSpeechActive] = useState(false);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [supportCheck] = useState(() => checkAudioRecordingSupport());
+  const [phase, setPhase] = useState<'idle' | 'requesting' | 'recording' | 'transcribing'>('idle');
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [localBanner, setLocalBanner] = useState<VoiceInputFeedback | null>(null);
 
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
   const baseTextRef = useRef<string>('');
-  const sessionFinalRef = useRef<string>('');
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const isMountedRef = useRef(true);
-  const isStartingRef = useRef(false);
-  const isRunningRef = useRef(false);
-  const isRetryingRef = useRef(false);
-  const manualStopRef = useRef(false);
   const cancelRequestedRef = useRef(false);
-  const networkRetryCountRef = useRef(0);
-  const onDeviceAvailableRef = useRef(false);
+  const phaseRef = useRef<'idle' | 'requesting' | 'recording' | 'transcribing'>('idle');
 
-  const errorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const stopFallbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
+  const onFeedbackChangeRef = useRef(onFeedbackChange);
+  onFeedbackChangeRef.current = onFeedbackChange;
 
-  const clearTimers = useCallback((options?: { keepErrorTimer?: boolean }) => {
-    if (retryTimeoutRef.current) {
-      clearTimeout(retryTimeoutRef.current);
-      retryTimeoutRef.current = null;
+  const setPhaseSynced = useCallback(
+    (next: 'idle' | 'requesting' | 'recording' | 'transcribing') => {
+      phaseRef.current = next;
+      if (isMountedRef.current) {
+        setPhase(next);
+      }
+    },
+    [],
+  );
+
+  const emitFeedback = useCallback((feedback: VoiceInputFeedback | null, autoDismiss = false) => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
     }
-    if (stopFallbackTimeoutRef.current) {
-      clearTimeout(stopFallbackTimeoutRef.current);
-      stopFallbackTimeoutRef.current = null;
+
+    if (onFeedbackChangeRef.current) {
+      onFeedbackChangeRef.current(feedback);
+    } else if (isMountedRef.current) {
+      setLocalBanner(feedback);
     }
-    if (!options?.keepErrorTimer && errorTimeoutRef.current) {
-      clearTimeout(errorTimeoutRef.current);
-      errorTimeoutRef.current = null;
+
+    if (feedback && autoDismiss) {
+      feedbackTimerRef.current = setTimeout(() => {
+        if (onFeedbackChangeRef.current) {
+          onFeedbackChangeRef.current(null);
+        } else if (isMountedRef.current) {
+          setLocalBanner(null);
+        }
+        feedbackTimerRef.current = null;
+      }, FEEDBACK_AUTO_DISMISS_MS);
+    }
+  }, []);
+
+  const stopDurationTimer = useCallback(() => {
+    if (durationIntervalRef.current) {
+      clearInterval(durationIntervalRef.current);
+      durationIntervalRef.current = null;
     }
   }, []);
 
@@ -85,505 +181,381 @@ export const VoiceInput: React.FC<VoiceInputProps> = ({
     }
   }, []);
 
-  const showTimedError = useCallback((message: string) => {
-    if (!isMountedRef.current) return;
-    if (errorTimeoutRef.current) {
-      clearTimeout(errorTimeoutRef.current);
-    }
-    setErrorMessage(message);
-    errorTimeoutRef.current = setTimeout(() => {
-      if (isMountedRef.current) {
-        setErrorMessage(null);
-      }
-      errorTimeoutRef.current = null;
-    }, ERROR_BANNER_TIMEOUT_MS);
-  }, []);
-
-  const resetSessionFlags = useCallback(() => {
-    isStartingRef.current = false;
-    isRunningRef.current = false;
-    isRetryingRef.current = false;
-    if (isMountedRef.current) {
-      setIsStarting(false);
-      setIsListening(false);
-      setIsSpeechActive(false);
-      setStatusNote(null);
-    }
-  }, []);
-
-  // Immediate abort cleanup (used on unmount, resetKey switch, or fallback recovery)
-  const abortListening = useCallback(() => {
-    manualStopRef.current = true;
+  // Immediate cancel/cleanup (unmount, station switch, or disabled change)
+  const abortEverything = useCallback(() => {
     cancelRequestedRef.current = true;
-    clearTimers();
+    stopDurationTimer();
 
-    const active = recognitionRef.current;
-    recognitionRef.current = null;
-    if (active) {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
+
+    if (abortControllerRef.current) {
       try {
-        active.abort();
+        abortControllerRef.current.abort();
       } catch {
-        // Ignore abort errors on already-ended instances
+        // Ignore abort errors
+      }
+      abortControllerRef.current = null;
+    }
+
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // Ignore stop errors
       }
     }
 
+    chunksRef.current = [];
     stopMediaStream();
-    resetSessionFlags();
-  }, [clearTimers, resetSessionFlags, stopMediaStream]);
-
-  // Graceful stop (allows pending final transcript to settle before releasing mic)
-  const stopListening = useCallback(() => {
-    manualStopRef.current = true;
-    cancelRequestedRef.current = true;
-
-    if (retryTimeoutRef.current) {
-      clearTimeout(retryTimeoutRef.current);
-      retryTimeoutRef.current = null;
+    if (isMountedRef.current) {
+      setRecordingSeconds(0);
     }
-
-    isRetryingRef.current = false;
-    isStartingRef.current = false;
-
-    const active = recognitionRef.current;
-    if (active && isRunningRef.current) {
-      if (isMountedRef.current) {
-        setIsListening(false);
-        setIsSpeechActive(false);
-        setIsStarting(false);
-        setStatusNote(null);
-      }
-
-      try {
-        active.stop();
-      } catch {
-        abortListening();
-        return;
-      }
-
-      if (stopFallbackTimeoutRef.current) {
-        clearTimeout(stopFallbackTimeoutRef.current);
-      }
-      stopFallbackTimeoutRef.current = setTimeout(() => {
-        if (recognitionRef.current === active) {
-          recognitionRef.current = null;
-          try {
-            active.abort();
-          } catch {
-            // Ignore
-          }
-          stopMediaStream();
-          resetSessionFlags();
-        }
-        stopFallbackTimeoutRef.current = null;
-      }, STOP_FALLBACK_TIMEOUT_MS);
-      return;
-    }
-
-    abortListening();
-  }, [abortListening, resetSessionFlags, stopMediaStream]);
+    setPhaseSynced('idle');
+    emitFeedback(null);
+  }, [emitFeedback, setPhaseSynced, stopDurationTimer, stopMediaStream]);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      abortListening();
+      abortEverything();
     };
-  }, [abortListening]);
+  }, [abortEverything]);
 
-  // Stop active listening cleanly when station/advisor changes or input becomes disabled
+  // Cancel cleanly when switching advisor/station or disabling input
   useEffect(() => {
-    if (
-      isListening ||
-      isStarting ||
-      isStartingRef.current ||
-      isRunningRef.current ||
-      isRetryingRef.current ||
-      recognitionRef.current
-    ) {
-      abortListening();
+    if (phaseRef.current !== 'idle' || mediaRecorderRef.current || mediaStreamRef.current) {
+      abortEverything();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey, disabled]);
 
-  const startRecognitionInstance = useCallback(
-    (SpeechRecognitionCtor: SpeechRecognitionConstructor, options?: { useOnDevice?: boolean }) => {
-      if (!isMountedRef.current || cancelRequestedRef.current || manualStopRef.current) {
-        stopMediaStream();
-        resetSessionFlags();
+  const transcribeRecordedBlob = useCallback(
+    async (audioBlob: Blob, rawMimeType: string) => {
+      if (!isMountedRef.current || cancelRequestedRef.current) {
+        setPhaseSynced('idle');
         return;
       }
 
-      // Guard against overlapping instances
-      if (recognitionRef.current) {
-        const stale = recognitionRef.current;
-        recognitionRef.current = null;
-        try {
-          stale.abort();
-        } catch {
-          // Ignore
-        }
+      if (audioBlob.size < MIN_AUDIO_BLOB_BYTES) {
+        setPhaseSynced('idle');
+        emitFeedback(
+          { kind: 'info', message: 'التسجيل قصير جداً؛ اضغط الميكروفون وتحدث بوضوح ثم أوقف التسجيل.' },
+          true,
+        );
+        return;
       }
 
-      try {
-        const recognition = new SpeechRecognitionCtor();
-        recognition.lang = 'ar-SA';
-        recognition.continuous = false;
-        recognition.interimResults = true;
-        recognition.maxAlternatives = 1;
+      setPhaseSynced('transcribing');
+      emitFeedback({
+        kind: 'transcribing',
+        message: 'جارٍ تفريغ صوتك إلى نص عربي واضح...',
+      });
 
-        if (options?.useOnDevice && 'processLocally' in recognition) {
-          try {
-            recognition.processLocally = true;
-          } catch {
-            // Ignore if read-only in this browser version
-          }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      try {
+        const audioBase64 = await blobToBase64(audioBlob);
+        if (!isMountedRef.current || cancelRequestedRef.current) return;
+
+        const normalizedMime = normalizeRecordedAudioMimeType(rawMimeType);
+        const res = await fetch('/api/gemini/transcribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            audioBase64,
+            mimeType: normalizedMime,
+          }),
+          signal: controller.signal,
+        });
+
+        let payload: { transcript?: string; empty?: boolean; error?: string } = {};
+        try {
+          payload = await res.json();
+        } catch {
+          // Ignore non-JSON body on error status
         }
 
-        recognition.onstart = () => {
-          if (!isMountedRef.current || recognitionRef.current !== recognition) return;
-          isStartingRef.current = false;
-          isRunningRef.current = true;
-          isRetryingRef.current = false;
-          setIsStarting(false);
-          setIsListening(true);
-          setStatusNote(null);
-          setErrorMessage(null);
-        };
+        if (!isMountedRef.current || cancelRequestedRef.current) return;
 
-        recognition.onspeechstart = () => {
-          if (!isMountedRef.current || recognitionRef.current !== recognition) return;
-          setIsSpeechActive(true);
-          setStatusNote(null);
-        };
+        if (!res.ok) {
+          const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+          emitFeedback(
+            {
+              kind: 'error',
+              message: mapTranscribeFailureMessage({
+                status: res.status,
+                serverError: payload.error,
+                isNavigatorOnline: isOnline,
+              }),
+            },
+            true,
+          );
+          setPhaseSynced('idle');
+          return;
+        }
 
-        recognition.onspeechend = () => {
-          if (!isMountedRef.current || recognitionRef.current !== recognition) return;
-          setIsSpeechActive(false);
-        };
+        const transcript = (payload.transcript || '').trim();
+        if (!transcript) {
+          emitFeedback(
+            {
+              kind: 'info',
+              message: 'لم يتم رصد كلام واضح في التسجيل، جرّب التحدث بصوت أقرب.',
+            },
+            true,
+          );
+          setPhaseSynced('idle');
+          return;
+        }
 
-        recognition.onresult = (event: SpeechRecognitionEventLike) => {
-          if (!isMountedRef.current || recognitionRef.current !== recognition) return;
-
-          const { finalText, interimText } = extractTranscriptParts(event.results);
-          if (finalText) {
-            sessionFinalRef.current = finalText;
-          }
-
-          if (finalText || interimText) {
-            const combined = mergeTranscriptWithBase(
-              baseTextRef.current,
-              finalText,
-              interimText,
-            );
-            onTranscriptRef.current(combined);
-          }
-        };
-
-        recognition.onerror = (event: SpeechRecognitionErrorEventLike) => {
-          if (!isMountedRef.current || recognitionRef.current !== recognition) return;
-
-          const errCode = event?.error;
-          recognitionRef.current = null;
-          isRunningRef.current = false;
-          isStartingRef.current = false;
-          setIsSpeechActive(false);
-          setIsStarting(false);
-
-          if (errCode === 'aborted') {
-            if (!manualStopRef.current && !cancelRequestedRef.current && !isRetryingRef.current) {
-              setIsListening(false);
-              setStatusNote(null);
-              stopMediaStream();
-            }
-            return;
-          }
-
-          if (errCode === 'network') {
-            if (sessionFinalRef.current) {
-              baseTextRef.current = mergeTranscriptWithBase(
-                baseTextRef.current,
-                sessionFinalRef.current,
-              );
-              sessionFinalRef.current = '';
-            }
-
-            const isNavigatorOnline =
-              typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-            const decision = evaluateSpeechNetworkError({
-              retryCount: networkRetryCountRef.current,
-              maxRetries: 1,
-              isNavigatorOnline,
-              onDeviceAvailable: onDeviceAvailableRef.current,
-            });
-
-            if (decision.shouldRetry && !manualStopRef.current && !cancelRequestedRef.current) {
-              networkRetryCountRef.current += 1;
-              isRetryingRef.current = true;
-              setIsListening(true);
-              setStatusNote('جارٍ إعادة الاتصال بالخدمة الصوتية...');
-
-              if (retryTimeoutRef.current) {
-                clearTimeout(retryTimeoutRef.current);
-              }
-              retryTimeoutRef.current = setTimeout(() => {
-                retryTimeoutRef.current = null;
-                startRecognitionInstance(SpeechRecognitionCtor, {
-                  useOnDevice: onDeviceAvailableRef.current,
-                });
-              }, decision.delayMs);
-              return;
-            }
-
-            isRetryingRef.current = false;
-            setIsListening(false);
-            setStatusNote(null);
-            stopMediaStream();
-            showTimedError(decision.userMessage || mapSpeechRecognitionError('network'));
-            return;
-          }
-
-          console.warn('VoiceInput speech recognition error:', errCode);
-          isRetryingRef.current = false;
-          setIsListening(false);
-          setStatusNote(null);
-          stopMediaStream();
-          showTimedError(mapSpeechRecognitionError(errCode));
-        };
-
-        recognition.onend = () => {
-          if (!isMountedRef.current) return;
-          if (recognitionRef.current !== recognition && recognitionRef.current !== null) {
-            return;
-          }
-
-          recognitionRef.current = null;
-          isRunningRef.current = false;
-          isStartingRef.current = false;
-
-          if (stopFallbackTimeoutRef.current) {
-            clearTimeout(stopFallbackTimeoutRef.current);
-            stopFallbackTimeoutRef.current = null;
-          }
-
-          setIsSpeechActive(false);
-          setIsStarting(false);
-
-          if (isRetryingRef.current && !manualStopRef.current && !cancelRequestedRef.current) {
-            // Keep UI active & mic stream open while the single retry runs
-            return;
-          }
-
-          setIsListening(false);
-          setStatusNote(null);
-          stopMediaStream();
-        };
-
-        recognitionRef.current = recognition;
-        isRunningRef.current = true;
-        recognition.start();
-      } catch (err) {
-        console.error('Failed to start speech recognition:', err);
-        recognitionRef.current = null;
-        isRetryingRef.current = false;
-        stopMediaStream();
-        resetSessionFlags();
-        showTimedError('تعذر تشغيل الميكروفون، يرجى المحاولة ثانية.');
+        const combined = mergeTranscriptWithBase(baseTextRef.current, transcript);
+        onTranscriptRef.current(combined);
+        emitFeedback(null);
+        setPhaseSynced('idle');
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || cancelRequestedRef.current || !isMountedRef.current) {
+          setPhaseSynced('idle');
+          return;
+        }
+        const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+        emitFeedback(
+          {
+            kind: 'error',
+            message: mapTranscribeFailureMessage({ isNavigatorOnline: isOnline }),
+          },
+          true,
+        );
+        setPhaseSynced('idle');
+      } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
       }
     },
-    [resetSessionFlags, showTimedError, stopMediaStream],
+    [emitFeedback, setPhaseSynced],
   );
 
-  const toggleListening = async () => {
-    if (disabled || !isSupported) return;
-
-    if (errorTimeoutRef.current) {
-      clearTimeout(errorTimeoutRef.current);
-      errorTimeoutRef.current = null;
-    }
-    setErrorMessage(null);
-
-    // Prevent calling recognition.start() if already starting, running, or retrying
-    if (
-      isListening ||
-      isStarting ||
-      isStartingRef.current ||
-      isRunningRef.current ||
-      isRetryingRef.current ||
-      recognitionRef.current
-    ) {
-      stopListening();
-      return;
-    }
-
-    const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
-    if (!SpeechRecognitionCtor) {
-      showTimedError('المتصفح لا يدعم التعرف الصوتي (يرجى تجربة Chrome أو Edge)');
-      return;
-    }
-
-    if (typeof window !== 'undefined' && window.isSecureContext === false) {
-      showTimedError('يتطلب الإدخال الصوتي اتصالاً آمناً (HTTPS) ليعمل.');
-      return;
-    }
-
-    manualStopRef.current = false;
-    cancelRequestedRef.current = false;
-    isRetryingRef.current = false;
-    networkRetryCountRef.current = 0;
-    baseTextRef.current = (currentValue || '').trim();
-    sessionFinalRef.current = '';
-
-    isStartingRef.current = true;
-    setIsStarting(true);
-    setStatusNote('جاري تفعيل الميكروفون...');
-
-    // Explicitly request microphone access before starting the SpeechRecognition engine
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+  const stopRecording = useCallback(() => {
+    stopDurationTimer();
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
       try {
-        if (!mediaStreamRef.current) {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          if (!isMountedRef.current || cancelRequestedRef.current || manualStopRef.current) {
-            stopAudioMediaStream(stream);
-            resetSessionFlags();
-            return;
-          }
-          mediaStreamRef.current = stream;
-        }
-      } catch (permErr) {
-        const mappedMsg = mapMicrophonePermissionError(permErr);
-        stopMediaStream();
-        resetSessionFlags();
-        if (mappedMsg) {
-          showTimedError(mappedMsg);
-        }
+        recorder.stop();
         return;
+      } catch {
+        // Fall through to full cleanup if stop throws
       }
     }
+    stopMediaStream();
+    setPhaseSynced('idle');
+    emitFeedback(null);
+  }, [emitFeedback, setPhaseSynced, stopDurationTimer, stopMediaStream]);
 
-    const onDeviceReady = await isOnDeviceSpeechAvailable(SpeechRecognitionCtor, 'ar-SA');
-    if (!isMountedRef.current || cancelRequestedRef.current || manualStopRef.current) {
+  const startRecording = useCallback(async () => {
+    cancelRequestedRef.current = false;
+    baseTextRef.current = (currentValue || '').trim();
+    chunksRef.current = [];
+    setRecordingSeconds(0);
+    setPhaseSynced('requesting');
+    emitFeedback({ kind: 'info', message: 'جارٍ تجهيز الميكروفون...' });
+
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (permErr) {
       stopMediaStream();
-      resetSessionFlags();
+      setPhaseSynced('idle');
+      const msg = mapMicrophonePermissionError(permErr);
+      if (msg) {
+        emitFeedback({ kind: 'error', message: msg }, true);
+      } else {
+        emitFeedback(null);
+      }
       return;
     }
-    onDeviceAvailableRef.current = onDeviceReady;
 
-    const offlineWithoutLocal =
-      typeof navigator !== 'undefined' && navigator.onLine === false && !onDeviceReady;
-    if (offlineWithoutLocal) {
-      stopMediaStream();
-      resetSessionFlags();
-      showTimedError('أنت غير متصل بالإنترنت حالياً، تعذر الاتصال بخدمة التعرف الصوتي.');
+    if (!isMountedRef.current || cancelRequestedRef.current) {
+      stopAudioMediaStream(stream);
+      setPhaseSynced('idle');
       return;
     }
 
-    startRecognitionInstance(SpeechRecognitionCtor, {
-      useOnDevice: typeof navigator !== 'undefined' && navigator.onLine === false && onDeviceReady,
-    });
+    mediaStreamRef.current = stream;
+
+    try {
+      const chosenMimeType = selectSupportedAudioMimeType();
+      const recorder = chosenMimeType
+        ? new MediaRecorder(stream, { mimeType: chosenMimeType })
+        : new MediaRecorder(stream);
+
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (event: BlobEvent) => {
+        if (event.data && event.data.size > 0) {
+          chunksRef.current.push(event.data);
+        }
+      };
+
+      recorder.onerror = () => {
+        stopDurationTimer();
+        mediaRecorderRef.current = null;
+        chunksRef.current = [];
+        stopMediaStream();
+        setPhaseSynced('idle');
+        emitFeedback(
+          { kind: 'error', message: 'حدث تعثّر أثناء تسجيل الصوت، حاول مرة أخرى.' },
+          true,
+        );
+      };
+
+      recorder.onstop = () => {
+        stopDurationTimer();
+        mediaRecorderRef.current = null;
+        const collectedChunks = chunksRef.current;
+        chunksRef.current = [];
+        const resolvedMime =
+          recorder.mimeType || chosenMimeType || collectedChunks[0]?.type || 'audio/webm';
+        stopMediaStream();
+
+        if (!isMountedRef.current || cancelRequestedRef.current) {
+          setPhaseSynced('idle');
+          return;
+        }
+
+        const audioBlob = new Blob(collectedChunks, { type: resolvedMime });
+        void transcribeRecordedBlob(audioBlob, resolvedMime);
+      };
+
+      try {
+        recorder.start(250);
+      } catch {
+        recorder.start();
+      }
+
+      setPhaseSynced('recording');
+      emitFeedback({
+        kind: 'recording',
+        message: 'جارٍ تسجيل صوتك (0:00) — اضغط زر الإيقاف عند الانتهاء',
+      });
+
+      const startedAt = Date.now();
+      durationIntervalRef.current = setInterval(() => {
+        if (!isMountedRef.current || phaseRef.current !== 'recording') return;
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+        setRecordingSeconds(elapsed);
+        emitFeedback({
+          kind: 'recording',
+          message: `جارٍ تسجيل صوتك (${formatRecordingDuration(elapsed)}) — اضغط زر الإيقاف عند الانتهاء`,
+        });
+        if (elapsed >= MAX_RECORDING_SECONDS) {
+          stopRecording();
+        }
+      }, 1000);
+    } catch (recErr) {
+      console.error('MediaRecorder start error:', recErr);
+      stopDurationTimer();
+      mediaRecorderRef.current = null;
+      stopMediaStream();
+      setPhaseSynced('idle');
+      emitFeedback(
+        { kind: 'error', message: 'تعذر بدء التسجيل الصوتي في هذا المتصفح، حاول مجدداً.' },
+        true,
+      );
+    }
+  }, [
+    currentValue,
+    emitFeedback,
+    setPhaseSynced,
+    stopDurationTimer,
+    stopMediaStream,
+    stopRecording,
+    transcribeRecordedBlob,
+  ]);
+
+  const handleMicClick = () => {
+    if (disabled || !supportCheck.supported) return;
+
+    if (phaseRef.current === 'recording') {
+      stopRecording();
+      return;
+    }
+
+    if (phaseRef.current === 'requesting' || phaseRef.current === 'transcribing') {
+      abortEverything();
+      return;
+    }
+
+    void startRecording();
   };
 
-  const isButtonDisabled = disabled || !isSupported;
-  const isActive = isListening || isStarting;
+  const isButtonDisabled = disabled || !supportCheck.supported;
+  const isRecording = phase === 'recording';
+  const isTranscribing = phase === 'transcribing';
+  const isRequesting = phase === 'requesting';
 
-  const badgeText =
-    errorMessage ||
-    statusNote ||
-    (isSpeechActive
-      ? 'تم التقاط صوتك... تحدث الآن'
-      : isStarting
-        ? 'جاري تفعيل الميكروفون...'
-        : 'جارٍ الاستماع... تحدث الآن');
+  const buttonTitle = !supportCheck.supported
+    ? supportCheck.reason || 'التسجيل الصوتي غير مدعوم في هذا المتصفح'
+    : isRecording
+      ? `إيقاف التسجيل (${formatRecordingDuration(recordingSeconds)}) وتفريغ النص`
+      : isTranscribing
+        ? 'جارٍ تحويل الصوت إلى نص... اضغط للإلغاء'
+        : isRequesting
+          ? 'جارٍ تفعيل الميكروفون...'
+          : 'تحدث بالصوت (تسجيل صوتي وتحويل فوري إلى نص)';
 
-  const buttonTitle = !isSupported
-    ? 'المتصفح لا يدعم الإدخال الصوتي (يرجى تجربة Chrome أو Edge)'
-    : isActive
-      ? 'إيقاف التسجيل الصوتي'
-      : 'تحدث بالصوت (تحويل الصوت إلى نص)';
-
-  const buttonAriaLabel = !isSupported
-    ? 'الإدخال الصوتي غير مدعوم في هذا المتصفح'
-    : isActive
-      ? 'إيقاف التسجيل الصوتي'
-      : 'بدء الإدخال الصوتي باللغة العربية';
+  const buttonAriaLabel = !supportCheck.supported
+    ? 'التسجيل الصوتي غير مدعوم في هذا المتصفح'
+    : isRecording
+      ? 'إيقاف التسجيل الصوتي وإرسال الصوت للتفريغ'
+      : isTranscribing
+        ? 'إلغاء تفريغ الصوت'
+        : 'بدء التسجيل الصوتي باللغة العربية';
 
   return (
-    <div className="relative inline-flex items-center flex-shrink-0">
-      {/* Floating Status / Error Feedback Badge (No layout displacement) */}
-      {showStatusBadge && (isActive || errorMessage) && (
-        <div
-          role={errorMessage ? 'alert' : 'status'}
-          aria-live={errorMessage ? 'assertive' : 'polite'}
-          className={`absolute bottom-full mb-2.5 start-0 z-40 flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap shadow-lg backdrop-blur-md animate-fadeIn select-none pointer-events-none transition-all ${
-            errorMessage
-              ? 'bg-amber-50 dark:bg-amber-950/95 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700/80 shadow-amber-900/10'
-              : isSpeechActive
-                ? 'bg-emerald-50 dark:bg-emerald-950/95 text-emerald-800 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700/80 shadow-emerald-900/10'
-                : 'bg-rose-50 dark:bg-rose-950/95 text-rose-700 dark:text-rose-200 border border-rose-300 dark:border-rose-700/80 shadow-rose-900/10'
-          }`}
-        >
-          {errorMessage ? (
-            <>
-              <AlertCircle
-                className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 flex-shrink-0"
-                aria-hidden="true"
-              />
-              <span>{errorMessage}</span>
-            </>
-          ) : isStarting ? (
-            <>
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-600 dark:text-rose-300 flex-shrink-0" aria-hidden="true" />
-              <span>{badgeText}</span>
-            </>
-          ) : (
-            <>
-              <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
-                <span
-                  className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${
-                    isSpeechActive ? 'bg-emerald-400' : 'bg-rose-400'
-                  }`}
-                />
-                <span
-                  className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
-                    isSpeechActive ? 'bg-emerald-600' : 'bg-rose-600'
-                  }`}
-                />
-              </span>
-              <span>{badgeText}</span>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Touch-friendly, high-contrast Microphone Button */}
+    <div className="relative inline-flex flex-col items-start flex-shrink-0">
+      {/* Touch-friendly, high-contrast Microphone / Stop Button */}
       <button
         type="button"
-        onClick={toggleListening}
+        onClick={handleMicClick}
         disabled={isButtonDisabled}
         aria-disabled={isButtonDisabled}
         aria-label={buttonAriaLabel}
         title={buttonTitle}
-        aria-pressed={isListening}
+        aria-pressed={isRecording}
         className={
           className ||
           `w-12 h-12 min-w-[48px] min-h-[48px] rounded-2xl flex items-center justify-center transition-all flex-shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#0c1827] ${
-            isSpeechActive
-              ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-lg shadow-rose-600/40 ring-4 ring-rose-500/30 border border-rose-400 scale-[1.03]'
-              : isListening
-                ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-md shadow-rose-600/30 animate-pulse border border-rose-500'
-                : isStarting
+            isRecording
+              ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-lg shadow-rose-600/35 ring-4 ring-rose-500/25 border border-rose-400 animate-pulse'
+              : isTranscribing
+                ? 'bg-[#0F6E6E]/15 dark:bg-cyan-950/60 border border-[#0F6E6E]/50 dark:border-cyan-500/50 text-[#0F6E6E] dark:text-cyan-300'
+                : isRequesting
                   ? 'bg-amber-500/15 dark:bg-amber-950/50 border border-amber-400 dark:border-amber-600 text-amber-700 dark:text-amber-300'
                   : 'bg-slate-100 hover:bg-slate-200/90 dark:bg-[#102033] dark:hover:bg-[#162a42] border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-[#0B6E72] dark:hover:text-cyan-300 hover:border-[#0B6E72] dark:hover:border-cyan-500'
           } ${isButtonDisabled ? 'opacity-40 cursor-not-allowed pointer-events-none' : ''}`
         }
       >
-        {isStarting ? (
+        {isTranscribing || isRequesting ? (
           <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-        ) : isListening ? (
-          <MicOff className="w-5 h-5 animate-pulse" aria-hidden="true" />
+        ) : isRecording ? (
+          <Square className="w-4 h-4 fill-current" aria-hidden="true" />
         ) : (
           <Mic className="w-5 h-5" aria-hidden="true" />
         )}
       </button>
+
+      {/* Fallback standalone toast (positioned BELOW button so it never covers pills above) */}
+      {showStatusBadge && !onFeedbackChange && localBanner && (
+        <div className="absolute top-full mt-2 start-0 z-40 min-w-[240px] max-w-xs">
+          <VoiceFeedbackBanner feedback={localBanner} onDismiss={() => setLocalBanner(null)} />
+        </div>
+      )}
     </div>
   );
 };

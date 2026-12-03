@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   RotateCcw,
   MessageSquare,
@@ -8,7 +8,7 @@ import {
   Send,
   Lightbulb,
 } from 'lucide-react';
-import { VoiceInput } from '../VoiceInput';
+import { VoiceFeedbackBanner, VoiceInput, VoiceInputFeedback } from '../VoiceInput';
 import { isolateNumbersInText } from '../FormattedChatMessage';
 import { AdvisorConfig, LifeAreaId } from '../../types/lifeBalance';
 import { StationAssessmentConfig } from '../../data/assessmentQuestions';
@@ -59,6 +59,7 @@ export const AssessmentInputBar: React.FC<AssessmentInputBarProps> = ({
   onGoToNextAdvisor,
   onNavigateToAdvisorChat,
 }) => {
+  const [voiceFeedback, setVoiceFeedback] = useState<VoiceInputFeedback | null>(null);
   return (
     <div className="border-t border-[#E2E8F0] dark:border-[#1E343F] flex-shrink-0 transition-colors">
       {/* Completion Status Bar when evaluated */}
@@ -237,8 +238,9 @@ export const AssessmentInputBar: React.FC<AssessmentInputBarProps> = ({
           <VoiceInput
             currentValue={inputText}
             onTranscript={(transcript) => onChangeInput(transcript)}
+            onFeedbackChange={setVoiceFeedback}
             disabled={isAdvisorReplying}
-            showStatusBadge={true}
+            showStatusBadge={false}
             resetKey={currentAdvisorIndex}
           />
 
@@ -300,6 +302,8 @@ export const AssessmentInputBar: React.FC<AssessmentInputBarProps> = ({
             </button>
           )}
         </div>
+
+        <VoiceFeedbackBanner feedback={voiceFeedback} onDismiss={() => setVoiceFeedback(null)} />
 
         <div className="mt-2 flex items-center justify-between text-[11px] text-[#334155] dark:text-[#CBD5E1] px-1">
           <span className="flex items-center gap-1">

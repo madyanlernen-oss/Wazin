@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Send, Square } from 'lucide-react';
-import { VoiceInput } from '../VoiceInput';
+import { VoiceFeedbackBanner, VoiceInput, VoiceInputFeedback } from '../VoiceInput';
 import { isolateNumbersInText } from '../FormattedChatMessage';
 import { AdvisorConfig } from '../../types/lifeBalance';
 import { AiModelMode, AI_MODES } from './types';
@@ -28,6 +28,7 @@ export const ChatPromptInputBar: React.FC<ChatPromptInputBarProps> = ({
   onStopMessage,
   quickSuggestions,
 }) => {
+  const [voiceFeedback, setVoiceFeedback] = useState<VoiceInputFeedback | null>(null);
   const currentModeConfig = AI_MODES.find((m) => m.id === aiMode) || AI_MODES[1];
   const activeChips =
     quickSuggestions && quickSuggestions.length > 0
@@ -92,8 +93,9 @@ export const ChatPromptInputBar: React.FC<ChatPromptInputBarProps> = ({
           <VoiceInput
             currentValue={inputMessage}
             onTranscript={(transcript) => onChangeInputMessage(transcript)}
+            onFeedbackChange={setVoiceFeedback}
             disabled={isLoading}
-            showStatusBadge={true}
+            showStatusBadge={false}
             resetKey={currentAdvisor.id}
           />
 
@@ -155,6 +157,8 @@ export const ChatPromptInputBar: React.FC<ChatPromptInputBarProps> = ({
             </button>
           )}
         </div>
+
+        <VoiceFeedbackBanner feedback={voiceFeedback} onDismiss={() => setVoiceFeedback(null)} />
       </div>
     </>
   );

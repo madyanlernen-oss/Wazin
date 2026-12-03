@@ -1,79 +1,86 @@
-export interface SpeechRecognitionAlternativeLike {
-  transcript?: string;
-  confidence?: number;
-}
+export const AUDIO_MIME_CANDIDATES = [
+  'audio/webm;codecs=opus',
+  'audio/webm',
+  'audio/ogg;codecs=opus',
+  'audio/ogg',
+  'audio/mp4;codecs=mp4a.40.2',
+  'audio/mp4',
+] as const;
 
-export interface SpeechRecognitionResultLike {
-  isFinal: boolean;
-  length: number;
-  [index: number]: SpeechRecognitionAlternativeLike;
-}
-
-export interface SpeechRecognitionResultListLike {
-  length: number;
-  [index: number]: SpeechRecognitionResultLike;
-}
-
-export interface SpeechRecognitionEventLike {
-  resultIndex?: number;
-  results: SpeechRecognitionResultListLike;
-}
-
-export interface SpeechRecognitionErrorEventLike {
-  error?: string;
-  message?: string;
-}
-
-export interface SpeechRecognitionInstance {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  maxAlternatives: number;
-  processLocally?: boolean;
-  onstart: ((event?: unknown) => void) | null;
-  onspeechstart: ((event?: unknown) => void) | null;
-  onspeechend: ((event?: unknown) => void) | null;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
-  onend: ((event?: unknown) => void) | null;
-  start: () => void;
-  stop: () => void;
-  abort: () => void;
-}
-
-export interface SpeechRecognitionConstructor {
-  new (): SpeechRecognitionInstance;
-  available?: (options: { langs: string[]; processLocally?: boolean }) => Promise<string>;
+export interface MediaRecorderSupportCheck {
+  supported: boolean;
+  reason: string | null;
 }
 
 /**
- * Resolve the browser's SpeechRecognition constructor safely across prefixed and standard APIs.
+ * Verify that the browser supports MediaRecorder and navigator.mediaDevices.getUserMedia
+ * (works across Chrome, Edge, Brave, Firefox, and Safari).
  */
-export function getSpeechRecognitionConstructor(
+export function checkAudioRecordingSupport(
   win: unknown = typeof window !== 'undefined' ? window : undefined,
-): SpeechRecognitionConstructor | null {
-  if (!win || typeof win !== 'object') return null;
-  const candidate = win as {
-    SpeechRecognition?: SpeechRecognitionConstructor;
-    webkitSpeechRecognition?: SpeechRecognitionConstructor;
-  };
-  return candidate.SpeechRecognition || candidate.webkitSpeechRecognition || null;
+  nav: unknown = typeof navigator !== 'undefined' ? navigator : undefined,
+): MediaRecorderSupportCheck {
+  if (!win || typeof win !== 'object' || !nav || typeof nav !== 'object') {
+    return { supported: false, reason: 'التسجيل الصوتي غير متاح في هذه البيئة.' };
+  }
+
+  const w = win as { MediaRecorder?: unknown; isSecureContext?: boolean };
+  const n = nav as { mediaDevices?: { getUserMedia?: unknown } };
+
+  if (w.isSecureContext === false) {
+    return {
+      supported: false,
+      reason: 'يتطلب الميكروفون اتصالاً آمناً (HTTPS) ليعمل.',
+    };
+  }
+
+  if (typeof w.MediaRecorder === 'undefined' || typeof n.mediaDevices?.getUserMedia !== 'function') {
+    return {
+      supported: false,
+      reason: 'المتصفح الحالي لا يدعم تسجيل الصوت عبر الميكروفون.',
+    };
+  }
+
+  return { supported: true, reason: null };
 }
 
 /**
- * Check whether an on-device/local speech recognition pipeline is available for the requested language.
+ * Pick the highest-compatibility audio MIME type supported by the current browser's MediaRecorder.
  */
-export async function isOnDeviceSpeechAvailable(
-  ctor: SpeechRecognitionConstructor | null,
-  lang = 'ar-SA',
-): Promise<boolean> {
-  if (!ctor || typeof ctor.available !== 'function') return false;
-  try {
-    const status = await ctor.available({ langs: [lang], processLocally: true });
-    return status === 'available';
-  } catch {
-    return false;
+export function selectSupportedAudioMimeType(
+  recorderCtor: { isTypeSupported?: (mime: string) => boolean } | undefined =
+    typeof MediaRecorder !== 'undefined' ? MediaRecorder : undefined,
+): string | undefined {
+  if (!recorderCtor || typeof recorderCtor.isTypeSupported !== 'function') {
+    return undefined;
   }
+
+  for (const mime of AUDIO_MIME_CANDIDATES) {
+    try {
+      if (recorderCtor.isTypeSupported(mime)) {
+        return mime;
+      }
+    } catch {
+      // Ignore browser-specific throws on unsupported probes
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Strip codec qualifiers (e.g. ";codecs=opus") so Gemini inlineData receives a clean MIME type.
+ */
+export function normalizeRecordedAudioMimeType(rawMime?: string | null): string {
+  const base = String(rawMime || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+
+  if (!base) return 'audio/webm';
+  if (base === 'audio/x-m4a' || base === 'audio/m4a' || base === 'video/mp4') return 'audio/mp4';
+  if (base === 'video/webm') return 'audio/webm';
+  if (base === 'audio/wave' || base === 'audio/x-wav') return 'audio/wav';
+  return base;
 }
 
 /**
@@ -91,92 +98,45 @@ export function stopAudioMediaStream(stream: MediaStream | null | undefined): vo
 }
 
 /**
- * Extract finalized and interim transcript segments from a SpeechRecognition event.results list.
+ * Encode an audio Blob into a raw base64 string (without data URL prefix).
  */
-export function extractTranscriptParts(results: SpeechRecognitionResultListLike | undefined | null): {
-  finalText: string;
-  interimText: string;
-} {
-  if (!results || typeof results.length !== 'number') {
-    return { finalText: '', interimText: '' };
-  }
-
-  const finalParts: string[] = [];
-  const interimParts: string[] = [];
-
-  for (let i = 0; i < results.length; i += 1) {
-    const item = results[i];
-    const transcript = item?.[0]?.transcript?.trim() || '';
-    if (!transcript) continue;
-    if (item.isFinal) {
-      finalParts.push(transcript);
-    } else {
-      interimParts.push(transcript);
-    }
-  }
-
-  return {
-    finalText: finalParts.join(' ').trim(),
-    interimText: interimParts.join(' ').trim(),
-  };
+export function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      if (!base64) {
+        reject(new Error('تعذر قراءة بيانات التسجيل الصوتي.'));
+        return;
+      }
+      resolve(base64);
+    };
+    reader.onerror = () => {
+      reject(new Error('تعذر تحويل التسجيل الصوتي للمعالجة.'));
+    };
+    reader.readAsDataURL(blob);
+  });
 }
 
 /**
- * Combine existing input text with finalized and interim speech transcripts cleanly.
+ * Merge existing input text with the newly transcribed Arabic text cleanly.
  */
-export function mergeTranscriptWithBase(
-  baseText: string,
-  finalText: string,
-  interimText = '',
-): string {
-  return [baseText.trim(), finalText.trim(), interimText.trim()]
+export function mergeTranscriptWithBase(baseText: string, transcript: string): string {
+  return [baseText.trim(), transcript.trim()]
     .filter(Boolean)
     .join(' ')
     .trim();
 }
 
-export interface NetworkErrorDecision {
-  shouldRetry: boolean;
-  delayMs: number;
-  userMessage: string | null;
-}
-
 /**
- * Decide whether a SpeechRecognition 'network' error should trigger a short automatic retry
- * (or on-device fallback) vs surface a clear user-facing notice.
+ * Format elapsed recording seconds as M:SS (e.g. 0:04).
  */
-export function evaluateSpeechNetworkError(params: {
-  retryCount: number;
-  maxRetries?: number;
-  isNavigatorOnline: boolean;
-  onDeviceAvailable?: boolean;
-}): NetworkErrorDecision {
-  const maxRetries = params.maxRetries ?? 1;
-
-  if (!params.isNavigatorOnline) {
-    if (params.onDeviceAvailable && params.retryCount < maxRetries) {
-      return { shouldRetry: true, delayMs: 250, userMessage: null };
-    }
-    return {
-      shouldRetry: false,
-      delayMs: 0,
-      userMessage: 'أنت غير متصل بالإنترنت حالياً، تعذر الاتصال بخدمة التعرف الصوتي.',
-    };
-  }
-
-  if (params.retryCount < maxRetries) {
-    return {
-      shouldRetry: true,
-      delayMs: 350,
-      userMessage: null,
-    };
-  }
-
-  return {
-    shouldRetry: false,
-    delayMs: 0,
-    userMessage: 'تعذر الاتصال بخدمة التعرف الصوتي، تحقق من اتصالك أو جرب Chrome/Edge.',
-  };
+export function formatRecordingDuration(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 /**
@@ -207,22 +167,24 @@ export function mapMicrophonePermissionError(err: unknown): string | null {
 }
 
 /**
- * Map non-network SpeechRecognition errors to clear Arabic messages.
+ * Map HTTP / network failures during /api/gemini/transcribe to clear Arabic messages.
  */
-export function mapSpeechRecognitionError(errorCode: string | undefined): string {
-  switch (errorCode) {
-    case 'not-allowed':
-    case 'service-not-allowed':
-      return 'تم رفض إذن الميكروفون. يرجى تفعيله من إعدادات المتصفح.';
-    case 'no-speech':
-      return 'لم يتم رصد أي صوت، تحدث بصوت واضح وحاول مجدداً.';
-    case 'audio-capture':
-      return 'لم يتم العثور على ميكروفون صالح في جهازك.';
-    case 'language-not-supported':
-      return 'اللغة العربية غير مدعومة حالياً في محرك التعرف الصوتي لهذا المتصفح.';
-    case 'network':
-      return 'تعذر الاتصال بخدمة التعرف الصوتي، تحقق من اتصالك.';
-    default:
-      return 'حدث خطأ في التقاط الصوت، حاول مجدداً.';
+export function mapTranscribeFailureMessage(params: {
+  status?: number;
+  serverError?: string;
+  isNavigatorOnline: boolean;
+}): string {
+  if (params.serverError && params.serverError.trim()) {
+    return params.serverError.trim();
   }
+  if (!params.isNavigatorOnline) {
+    return 'أنت غير متصل بالإنترنت حالياً؛ تعذر إرسال التسجيل الصوتي لتفريغه.';
+  }
+  if (params.status === 429) {
+    return 'تم إرسال عدة طلبات متتالية؛ انتظر لحظة ثم أعد المحاولة.';
+  }
+  if (params.status === 413) {
+    return 'التسجيل الصوتي طويل جداً، جرّب رسالة صوتية أقصر.';
+  }
+  return 'تعذر تحويل التسجيل الصوتي إلى نص حالياً، حاول مجدداً.';
 }

@@ -12,6 +12,7 @@ import { advisorChatRouter } from './server/routes/advisorChat';
 import { directorSummaryRouter } from './server/routes/directorSummary';
 import { areaDeepdiveRouter } from './server/routes/areaDeepdive';
 import { eisenhowerSuggestionsRouter } from './server/routes/eisenhowerSuggestions';
+import { audioTranscribeRouter } from './server/routes/audioTranscribe';
 import { authRouter } from './server/routes/auth';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,6 +34,7 @@ app.use('/api/gemini', advisorChatRouter);
 app.use('/api/gemini', directorSummaryRouter);
 app.use('/api/gemini', areaDeepdiveRouter);
 app.use('/api/gemini', eisenhowerSuggestionsRouter);
+app.use('/api/gemini', audioTranscribeRouter);
 app.use('/api', authRouter);
 
 // Global Error Handler

@@ -60,15 +60,19 @@ import {
   normalizeSuggestionText,
 } from '../src/utils/dynamicSuggestions';
 import {
-  getSpeechRecognitionConstructor,
-  isOnDeviceSpeechAvailable,
+  checkAudioRecordingSupport,
+  selectSupportedAudioMimeType,
+  normalizeRecordedAudioMimeType,
   stopAudioMediaStream,
-  extractTranscriptParts,
   mergeTranscriptWithBase,
-  evaluateSpeechNetworkError,
+  formatRecordingDuration,
   mapMicrophonePermissionError,
-  mapSpeechRecognitionError,
+  mapTranscribeFailureMessage,
 } from '../src/utils/speechRecognition';
+import {
+  normalizeAudioMimeType as normalizeServerAudioMimeType,
+  cleanTranscribedArabicText,
+} from '../server/routes/audioTranscribe';
 import {
   extractPriorityDomains,
   getPrioritizedScoredDomains,
@@ -4271,76 +4275,52 @@ function printReport(totalDurationMs: number) {
 async function testSpeechRecognitionResilience() {
   const start = Date.now();
   try {
-    // 1. Constructor resolution across standard, webkit prefix, and unsupported browsers
-    const FakeStd = function () {} as any;
-    const FakeWebkit = function () {} as any;
-    assert(getSpeechRecognitionConstructor({ SpeechRecognition: FakeStd }) === FakeStd, 'Should prefer standard SpeechRecognition');
-    assert(getSpeechRecognitionConstructor({ webkitSpeechRecognition: FakeWebkit }) === FakeWebkit, 'Should fallback to webkitSpeechRecognition');
-    assert(getSpeechRecognitionConstructor({}) === null, 'Should return null when unsupported');
+    // 1. Universal MediaRecorder + getUserMedia browser capability checks
+    const okSupport = checkAudioRecordingSupport(
+      { MediaRecorder: function () {}, isSecureContext: true },
+      { mediaDevices: { getUserMedia: async () => ({}) } }
+    );
+    assert(okSupport.supported === true && okSupport.reason === null, 'Should detect MediaRecorder + getUserMedia support across browsers');
 
-    // 2. Network error resilience: retry once when online, surface notice when retry exhausted or offline
-    const firstOnlineNetErr = evaluateSpeechNetworkError({
-      retryCount: 0,
-      isNavigatorOnline: true,
-      onDeviceAvailable: false,
-    });
-    assert(firstOnlineNetErr.shouldRetry === true && firstOnlineNetErr.userMessage === null, 'First online network error must trigger silent retry');
+    const insecureCtx = checkAudioRecordingSupport(
+      { MediaRecorder: function () {}, isSecureContext: false },
+      { mediaDevices: { getUserMedia: async () => ({}) } }
+    );
+    assert(insecureCtx.supported === false && Boolean(insecureCtx.reason?.includes('HTTPS')), 'Should block insecure HTTP origins gracefully');
 
-    const secondOnlineNetErr = evaluateSpeechNetworkError({
-      retryCount: 1,
-      isNavigatorOnline: true,
-      onDeviceAvailable: false,
+    const unsupportedBrowser = checkAudioRecordingSupport({}, { mediaDevices: {} });
+    assert(unsupportedBrowser.supported === false, 'Should disable gracefully when MediaRecorder is unavailable');
+
+    // 2. Cross-browser MIME selection (Brave/Chrome/Firefox webm/ogg vs Safari mp4) & normalization
+    const safariMime = selectSupportedAudioMimeType({
+      isTypeSupported: (m) => m === 'audio/mp4',
     });
+    assert(safariMime === 'audio/mp4', 'Must select audio/mp4 for Safari MediaRecorder');
+    assert(normalizeRecordedAudioMimeType('audio/webm;codecs=opus') === 'audio/webm', 'Must strip codecs parameter for Gemini inlineData');
+    assert(normalizeServerAudioMimeType('audio/x-m4a') === 'audio/mp4', 'Server must normalize x-m4a to audio/mp4');
+
+    // 3. Gemini plain-text cleanup (including Gulf/Saudi dialect & silence filtering)
     assert(
-      secondOnlineNetErr.shouldRetry === false &&
-        Boolean(secondOnlineNetErr.userMessage?.includes('تعذر الاتصال بخدمة التعرف الصوتي')),
-      'Second network error must show clear Arabic connection error'
+      cleanTranscribedArabicText('  "أبشرك أموري طيبة بس أبي أرتب نومي"  ') === 'أبشرك أموري طيبة بس أبي أرتب نومي',
+      'Server cleaner must strip surrounding quotes cleanly'
     );
+    assert(cleanTranscribedArabicText('[صمت]') === '', 'Server cleaner must return empty string for silence markers');
 
-    const offlineNoLocal = evaluateSpeechNetworkError({
-      retryCount: 0,
-      isNavigatorOnline: false,
-      onDeviceAvailable: false,
-    });
+    // 4. Transcript merging, timer formatting, error mapping & track cleanup
     assert(
-      offlineNoLocal.shouldRetry === false && Boolean(offlineNoLocal.userMessage?.includes('غير متصل بالإنترنت')),
-      'Offline without on-device pipeline must report offline notice immediately'
+      mergeTranscriptWithBase('مرحباً،', 'أشعر بضغط في العمل وأريد تنظيم وقتي') === 'مرحباً، أشعر بضغط في العمل وأريد تنظيم وقتي',
+      'Must merge existing input text with Gemini transcript cleanly'
     );
+    assert(formatRecordingDuration(65) === '1:05', 'Duration formatter must produce 1:05');
 
-    const offlineWithLocal = evaluateSpeechNetworkError({
-      retryCount: 0,
-      isNavigatorOnline: false,
-      onDeviceAvailable: true,
-    });
-    assert(offlineWithLocal.shouldRetry === true, 'Offline with on-device pipeline available should attempt local fallback');
-
-    const localAvailable = await isOnDeviceSpeechAvailable(
-      Object.assign(function () {} as any, { available: async () => 'available' }),
-      'ar-SA'
-    );
-    assert(localAvailable === true, 'Should detect on-device availability when status is available');
-
-    // 3. Transcript extraction & merging
-    const { finalText, interimText } = extractTranscriptParts({
-      length: 2,
-      0: { isFinal: true, length: 1, 0: { transcript: '  أشعر بضغط في العمل  ' } },
-      1: { isFinal: false, length: 1, 0: { transcript: 'وأريد تنظيم وقتي' } },
-    });
-    assert(finalText === 'أشعر بضغط في العمل' && interimText === 'وأريد تنظيم وقتي', 'Must separate final and interim transcript segments');
-    assert(
-      mergeTranscriptWithBase('مرحباً،', finalText, interimText) === 'مرحباً، أشعر بضغط في العمل وأريد تنظيم وقتي',
-      'Must merge base text with finalized and interim speech cleanly'
-    );
-
-    // 4. Permission error mapping & stream track cleanup
     assert(
       Boolean(mapMicrophonePermissionError({ name: 'NotAllowedError' })?.includes('تم رفض إذن الميكروفون')),
       'NotAllowedError must map to Arabic mic permission message'
     );
     assert(mapMicrophonePermissionError({ name: 'AbortError' }) === null, 'AbortError should not display an error alert');
     assert(
-      mapSpeechRecognitionError('audio-capture').includes('ميكروفون صالح'),
-      'audio-capture must map to Arabic hardware notice'
+      mapTranscribeFailureMessage({ isNavigatorOnline: false }).includes('غير متصل بالإنترنت'),
+      'Offline transcribe failure must map to Arabic offline notice'
     );
 
     let stoppedTracks = 0;
@@ -4351,17 +4331,17 @@ async function testSpeechRecognitionResilience() {
 
     results.push({
       suite: 'Voice Recognition',
-      domain: 'Speech STT',
-      name: 'Constructor, Retry, Permission & Merge',
+      domain: 'MediaRecorder',
+      name: 'Universal Recorder, Gemini STT & Guard',
       passed: true,
       durationMs: Date.now() - start,
-      details: 'Webkit prefix, 1x network retry, offline/on-device gate, getUserMedia errors & track cleanup OK',
+      details: 'Cross-browser MIME probe, Gemini inlineData cleaner, permission/offline messages & track stop OK',
     });
   } catch (err: any) {
     results.push({
       suite: 'Voice Recognition',
-      domain: 'Speech STT',
-      name: 'Constructor, Retry, Permission & Merge',
+      domain: 'MediaRecorder',
+      name: 'Universal Recorder, Gemini STT & Guard',
       passed: false,
       durationMs: Date.now() - start,
       message: err.message,
