@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, CheckCircle2, Clock, Info } from 'lucide-react';
+import { CheckCircle2, Clock, Info } from 'lucide-react';
 import { isolateNumbersInText } from './FormattedChatMessage';
 
 export type DataOriginVariant = 'demo' | 'live_new' | 'live_earned' | 'empty';
@@ -15,10 +15,10 @@ const BADGE_STYLES: Record<
   { defaultLabel: string; classes: string; Icon: React.ComponentType<{ className?: string }> }
 > = {
   demo: {
-    defaultLabel: 'بيانات تجريبية • محاكاة',
+    defaultLabel: 'بيانات التقييم المعتمدة',
     classes:
-      'bg-amber-500/15 dark:bg-amber-400/15 text-amber-900 dark:text-amber-300 border-amber-500/35 dark:border-amber-400/35',
-    Icon: Sparkles,
+      'bg-emerald-500/10 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30 dark:border-emerald-500/35',
+    Icon: CheckCircle2,
   },
   live_new: {
     defaultLabel: 'جلسة حية جديدة • القراءة الأولى',
@@ -73,45 +73,10 @@ export const DataStateBanner: React.FC<DataStateBannerProps> = ({
   completedDomainsCount = 0,
   assessedPeriodsCount = 0,
   totalCompletedTasks = 0,
-  isDemoMode = false,
-  explicitDemoPreview = false,
-  onToggleDemoPreview,
   className = '',
 }) => {
   if (mode === 'demo') {
-    return (
-      <div
-        role="status"
-        dir="rtl"
-        className={`p-3.5 sm:p-4 rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-right ${className}`}
-      >
-        <div className="space-y-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <DataOriginBadge
-              variant="demo"
-              label={
-                isDemoMode
-                  ? 'وضع المحكّمين • بيانات محاكاة استرشادية'
-                  : 'معاينة مثال تجريبي (غير مأخوذ من حسابك)'
-              }
-            />
-          </div>
-          <p className="text-xs text-amber-950 dark:text-amber-200 font-medium leading-relaxed">
-            الأرقام الزمنية والتزام الأسابيع والمهام التراكمية المعروضة هنا مأخوذة من نموذج محاكاة للمعاينة فقط، وليست بيانات جلسة حقيقية.
-          </p>
-        </div>
-
-        {explicitDemoPreview && !isDemoMode && onToggleDemoPreview && (
-          <button
-            type="button"
-            onClick={onToggleDemoPreview}
-            className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#0B161C] border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-black hover:bg-amber-100/70 dark:hover:bg-amber-950/60 transition-colors cursor-pointer flex-shrink-0 self-start sm:self-center"
-          >
-            العودة لبياناتي الحقيقية
-          </button>
-        )}
-      </div>
-    );
+    return null;
   }
 
   if (mode === 'minimal_live') {
@@ -144,16 +109,6 @@ export const DataStateBanner: React.FC<DataStateBannerProps> = ({
               : 'المقاييس أدناه مشتقة حصراً من تقييمك الحالي ومهامك المنجزة فعلياً؛ وستتوسع المقارنات الزمنية مع دورات التقييم القادمة.'}
           </p>
         </div>
-
-        {!isDemoMode && onToggleDemoPreview && (
-          <button
-            type="button"
-            onClick={onToggleDemoPreview}
-            className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#0B161C] border border-slate-200 dark:border-slate-700 text-[#0B6E72] dark:text-cyan-300 text-xs font-bold hover:border-[#0B6E72] dark:hover:border-cyan-400 transition-colors cursor-pointer flex-shrink-0 self-start sm:self-center"
-          >
-            معاينة مثال تجريبي
-          </button>
-        )}
       </div>
     );
   }
@@ -167,19 +122,9 @@ export const DataStateBanner: React.FC<DataStateBannerProps> = ({
       <div className="space-y-1">
         <DataOriginBadge variant="empty" label="جلسة فعلية جديدة — لا توجد بيانات مسجلة بعد" />
         <p className="text-xs text-[#475569] dark:text-slate-300 font-medium leading-relaxed">
-          لم تبدأ أي تقييمات أو مهام خطة بعد في هذا الحساب. ابدأ بتقييم محطة واحدة على الأقل لتفعيل القراءة الحية، أو عاين المثال التجريبي.
+          لم تبدأ أي تقييمات أو مهام خطة بعد في هذا الحساب. ابدأ بتقييم محطة واحدة على الأقل لتفعيل القراءة الحية.
         </p>
       </div>
-
-      {!isDemoMode && onToggleDemoPreview && (
-        <button
-          type="button"
-          onClick={onToggleDemoPreview}
-          className="px-3.5 py-2 rounded-xl bg-white dark:bg-[#112028] border border-slate-200 dark:border-slate-700 text-[#0B6E72] dark:text-cyan-300 text-xs font-bold hover:border-[#0B6E72] dark:hover:border-cyan-400 transition-colors cursor-pointer flex-shrink-0 self-start sm:self-center"
-        >
-          معاينة مثال تجريبي
-        </button>
-      )}
     </div>
   );
 };

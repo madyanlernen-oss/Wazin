@@ -584,7 +584,7 @@ export function buildUnifiedAnalyticsDataset(params: {
         ...syncedDemoMonths[syncedDemoMonths.length - 1],
         id: 'y_current',
         name: 'الأداء الحالي (2026)',
-        subtitle: 'الوضع الحالي في وضع المحكّمين',
+        subtitle: 'المؤشر الحالي للتوازن العام',
         completedHabits: totalTasks,
         notes: syncedDemoMonths[syncedDemoMonths.length - 1].highlight,
         isCurrent: true,

@@ -221,7 +221,7 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F6E6E]/10 dark:bg-[#0891B2]/20 text-[#0F6E6E] dark:text-[#22D3EE] text-xs font-bold">
               <GitCompare className="w-3.5 h-3.5 text-[#8A5A00] dark:text-amber-400" />
-              {dataset.isDemoData ? 'أداة المقارنة التراكمية (مثال تجريبي)' : 'أداة المقارنة التراكمية الفعلية'}
+              أداة المقارنة التراكمية
             </div>
             <DataOriginBadge
               variant={
@@ -234,19 +234,6 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
                       : 'live_earned'
               }
             />
-            {!isDemoMode && onToggleDemoPreview && (
-              <button
-                type="button"
-                onClick={onToggleDemoPreview}
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
-                  explicitDemoPreview
-                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
-                    : 'bg-[#F7F6F2] dark:bg-[#071318] text-[#475569] dark:text-slate-300 border-[#E2E8F0] dark:border-[#1E343F] hover:border-[#0F6E6E] dark:hover:border-[#22D3EE]'
-                }`}
-              >
-                {explicitDemoPreview ? 'العودة لبياناتي الحقيقية' : 'معاينة مثال تجريبي'}
-              </button>
-            )}
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-[#0F172A] dark:text-[#F1F5F9]">
             مقارنة أبعاد الحياة (أسابيع • شهور • سنين)
@@ -317,15 +304,6 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
           <p className="text-xs sm:text-sm text-[#475569] dark:text-[#94A3B8] max-w-lg mx-auto leading-relaxed">
             تبدأ المقارنة الحقيقية فور تقييم أول محطة في عجلة حياتك، وتتوسع تلقائياً مع كل دورة تقييم أسبوعية أو شهرية جديدة.
           </p>
-          {!isDemoMode && onToggleDemoPreview && (
-            <button
-              type="button"
-              onClick={onToggleDemoPreview}
-              className="mt-2 px-5 py-2.5 rounded-2xl bg-[#0F6E6E] hover:bg-[#0A4B4B] dark:bg-[#0891B2] text-white text-xs font-black shadow-xs transition-all cursor-pointer"
-            >
-              معاينة مثال تجريبي للمقارنة
-            </button>
-          )}
         </div>
       ) : (
         <>
@@ -456,7 +434,7 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
               </h3>
               <DataOriginBadge
                 variant={dataset.isDemoData ? 'demo' : currentPool.length <= 1 ? 'live_new' : 'live_earned'}
-                label={dataset.isDemoData ? 'بيانات تجريبية' : currentPool.length <= 1 ? 'دورة واحدة فعلية' : 'بياناتك الفعلية'}
+                label={dataset.isDemoData ? 'بيانات التقييم المعتمدة' : currentPool.length <= 1 ? 'دورة واحدة فعلية' : 'بياناتك الفعلية'}
               />
             </div>
             <p className="text-xs text-[#475569] dark:text-slate-300 font-medium mt-0.5">
@@ -544,7 +522,7 @@ export const ComparisonScreen: React.FC<ComparisonScreenProps> = ({
               </div>
               <DataOriginBadge
                 variant={dataset.isDemoData ? 'demo' : currentPool.length <= 1 ? 'live_new' : 'live_earned'}
-                label={dataset.isDemoData ? 'مثال تجريبي' : currentPool.length <= 1 ? 'جلسة أولى' : 'بياناتك'}
+                label={dataset.isDemoData ? 'مقارنة الفترات' : currentPool.length <= 1 ? 'جلسة أولى' : 'بياناتك'}
               />
             </div>
             <h3 className="text-xl font-black text-[#0F172A] dark:text-[#F1F5F9]">

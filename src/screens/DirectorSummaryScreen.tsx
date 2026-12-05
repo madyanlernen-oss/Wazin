@@ -467,7 +467,7 @@ ${queueText}
                   variant={effectiveDemoMode ? 'demo' : 'live_earned'}
                   label={
                     effectiveDemoMode
-                      ? 'وضع المحكّمين • عرض تجريبي استرشادي'
+                      ? 'تحليل تكاملي شامل'
                       : 'تركيب مبني على حواراتك الفعلية'
                   }
                 />

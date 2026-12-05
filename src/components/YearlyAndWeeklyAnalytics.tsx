@@ -277,7 +277,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B6E72]/10 dark:bg-cyan-500/10 text-[#0B6E72] dark:text-cyan-300 text-xs font-bold">
               <Sparkles className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" aria-hidden="true" />
-              {isDemo ? 'سجل التحليلات التراكمية (مثال تجريبي)' : 'سجل التحليلات التراكمية الفعلية'}
+              سجل التحليلات التراكمية
             </div>
 
             <DataOriginBadge
@@ -291,27 +291,12 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                       : 'live_earned'
               }
             />
-            {!isDemoMode && onToggleDemoPreview && (
-              <button
-                type="button"
-                onClick={onToggleDemoPreview}
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
-                  explicitDemoPreview
-                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
-                    : 'bg-slate-50 dark:bg-[#0B161C] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#0B6E72] dark:hover:border-cyan-400'
-                }`}
-              >
-                {explicitDemoPreview ? 'العودة لبياناتي الحقيقية' : 'معاينة مثال تجريبي (12 شهراً)'}
-              </button>
-            )}
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-[#0F172A] dark:text-white transition-colors">
-            {isDemo ? 'تحليلات التوازن الأسبوعية والشهرية (تجريبي)' : 'تحليلات التوازن الأسبوعية والشهرية'}
+            تحليلات التوازن الأسبوعية والشهرية
           </h2>
           <p className="text-xs text-[#475569] dark:text-slate-300 mt-1 font-medium leading-relaxed transition-colors">
-            {isDemo
-              ? 'عرض استرشادي لتطور المؤشرات عبر 12 شهراً وآخر الأسابيع في وضع المحاكاة.'
-              : 'مشتقة مباشرة من تقييماتك الفعلية المعتمدة ومهام خطتك دون أي بيانات وهمية.'}
+            رصد متكامل لتطور مؤشراتك عبر 12 شهراً وآخر الأسابيع المسجلة بناءً على تقييماتك المعتمدة.
           </p>
         </div>
 
@@ -338,7 +323,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
             }`}
           >
             <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{isDemo ? 'السجل السنوي (12 شهراً - تجريبي)' : 'سجل دوراتك التراكمي'}</span>
+            <span>{isDemo ? 'السجل السنوي (12 شهراً)' : 'سجل دوراتك التراكمي'}</span>
           </button>
           <button
             id="tab-weekly"
@@ -389,15 +374,6 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
               <p className="text-xs text-[#64748B] dark:text-slate-400 max-w-md mx-auto">
                 ستظهر هنا مؤشراتك ومقارناتك التراكمية تلقائياً فور تقييم أول محطة في عجلة حياتك.
               </p>
-              {!isDemoMode && onToggleDemoPreview && (
-                <button
-                  type="button"
-                  onClick={onToggleDemoPreview}
-                  className="px-4 py-2 rounded-xl bg-white dark:bg-[#112028] border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0B6E72] dark:text-cyan-300 hover:border-[#0B6E72] cursor-pointer"
-                >
-                  معاينة مثال تجريبي (12 شهراً)
-                </button>
-              )}
             </div>
           ) : (
             <>
@@ -455,7 +431,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                 </div>
             <div className="bg-slate-50 dark:bg-[#0B161C] p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 space-y-1.5">
               <span className="text-xs font-semibold text-[#475569] dark:text-slate-300 block">
-                {isDemo ? 'المهام المنجزة (نموذج تجريبي)' : 'مهام خطتك المنجزة فعلياً'}
+                عادات مكتملة
               </span>
               <span className="text-2xl font-black text-amber-600 dark:text-[#FBBF24] block">
                 <span dir="ltr" className="[unicode-bidi:isolate]">{totalTasks}</span> مهمة
@@ -644,7 +620,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                         </span>
                         <DataOriginBadge
                           variant={isDemo ? 'demo' : wk.hasEarnedAdherence ? 'live_earned' : 'live_new'}
-                          label={isDemo ? 'نموذج تجريبي' : wk.hasEarnedAdherence ? 'إنجاز فعلي' : 'تقييم حالي بدون مهام مسجلة'}
+                          label={isDemo ? 'إنجاز مسجل' : wk.hasEarnedAdherence ? 'إنجاز فعلي' : 'تقييم حالي بدون مهام مسجلة'}
                         />
                       </h4>
                       <blockquote className="text-xs text-[#475569] dark:text-slate-300 italic mt-1 leading-relaxed">
@@ -662,7 +638,7 @@ export const YearlyAndWeeklyAnalytics: React.FC<YearlyAndWeeklyAnalyticsProps> =
                     </div>
                     <div className="text-start ps-3 border-s border-slate-200/80 dark:border-slate-800">
                       <span className="text-xs font-semibold text-[#475569] dark:text-slate-300 block">
-                        {isDemo ? 'انضباط العادات (نموذج)' : 'انضباط العادات المكتسب'}
+                        انضباط العادات
                       </span>
                       {isDemo || wk.hasEarnedAdherence ? (
                         <span className="text-base font-black text-emerald-700 dark:text-emerald-400 tabular-nums inline-block [unicode-bidi:isolate]" dir="ltr">

@@ -17,7 +17,8 @@ export type Screen =
   | 'advisor_chat'
   | 'director_summary'
   | 'comparison'
-  | 'goals_matrix';
+  | 'goals_matrix'
+  | 'profile';
 
 export type AssessmentMode = 'initial_assessment' | 'weekly_checkin';
 

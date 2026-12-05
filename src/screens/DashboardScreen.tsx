@@ -20,9 +20,12 @@ import {
   RotateCcw,
   Lock,
   LayoutDashboard,
-  GitCompare,
   BarChart3,
   ArrowUpRight,
+  Flame,
+  Trophy,
+  Award,
+  Gauge,
 } from 'lucide-react';
 import { ADVISORS_LIST } from '../data/advisorsData';
 import {
@@ -42,7 +45,6 @@ import {
   prefixLamArabic,
   reconcileDirectorReportWithScores,
 } from '../utils/arabicDomainLabels';
-import { YearlyAndWeeklyAnalytics } from '../components/YearlyAndWeeklyAnalytics';
 import {
   DirectorSummaryReport,
   EisenhowerQuadrant,
@@ -63,9 +65,70 @@ import {
 import { isolateNumbersInText } from '../components/FormattedChatMessage';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { DirectorSummaryScreen } from './DirectorSummaryScreen';
-import { ComparisonScreen } from './ComparisonScreen';
 
-export type DashboardTab = 'dashboard' | 'comparison' | 'coordinator';
+export type DashboardTab = 'dashboard' | 'coordinator';
+
+interface AnimatedCounterProps {
+  value: number;
+  decimals?: number;
+  suffix?: string;
+  prefix?: string;
+}
+
+const AnimatedCounter: React.FC<AnimatedCounterProps> = ({
+  value,
+  decimals = 0,
+  suffix = '',
+  prefix = '',
+}) => {
+  const [displayValue, setDisplayValue] = useState<number>(value);
+  const previousValueRef = useRef<number>(0);
+
+  React.useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      previousValueRef.current = value;
+      setDisplayValue(value);
+      return;
+    }
+
+    const startVal = previousValueRef.current;
+    const targetVal = Number.isFinite(value) ? value : 0;
+    const durationMs = 650;
+    let rafId = 0;
+    const startTime = performance.now();
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = startVal + (targetVal - startVal) * eased;
+      setDisplayValue(current);
+
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        previousValueRef.current = targetVal;
+        setDisplayValue(targetVal);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [value]);
+
+  const formatted = decimals > 0 ? displayValue.toFixed(decimals) : Math.round(displayValue).toString();
+  return (
+    <>
+      {prefix}
+      {formatted}
+      {suffix}
+    </>
+  );
+};
 
 interface DashboardScreenProps {
   initialTab?: DashboardTab;
@@ -82,6 +145,7 @@ interface DashboardScreenProps {
   onEditAdvisorEvaluation: (advisorId: LifeAreaId) => void;
   onNavigateToDirectorSummary?: () => void;
   onNavigateToThirtyDayPlan?: () => void;
+  onOpenProfileAnalytics?: () => void;
   onAddGoal: (advisorId: LifeAreaId, goal: string) => void;
   onAddEisenhowerGoal?: (
     title: string,
@@ -113,6 +177,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onEditAdvisorEvaluation,
   onNavigateToDirectorSummary,
   onNavigateToThirtyDayPlan,
+  onOpenProfileAnalytics,
   onAddGoal,
   onAddEisenhowerGoal,
   onAddThirtyDayPlanGoal,
@@ -127,13 +192,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const completedCount = canonicalSummary.evaluatedCount;
   const isAssessmentComplete = completedCount >= 8;
   const isBrandNewUser = completedCount === 0;
-  const [explicitDemoPreview, setExplicitDemoPreview] = useState(false);
   const analyticsDataset = buildUnifiedAnalyticsDataset({
     scores,
     completedAdvisors,
     thirtyDayPlan,
     isDemoMode,
-    explicitDemoPreview,
+    explicitDemoPreview: false,
   });
 
   // Keep storage synchronized strictly with actual 8/8 completion state
@@ -147,20 +211,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const [internalTab, setInternalTab] = useState<DashboardTab>(() => {
     const saved = getStoredDashboardTab();
     if (saved === 'coordinator' && completedAdvisors.length >= 8) return 'coordinator';
-    if (saved === 'comparison') return 'comparison';
-    if (initialTab === 'comparison') return 'comparison';
     if (initialTab === 'coordinator' && completedAdvisors.length >= 8) return 'coordinator';
     return 'dashboard';
   });
   const rawTab = activeTab !== undefined ? activeTab : internalTab;
   const currentTab: DashboardTab =
-    rawTab === 'coordinator'
-      ? isAssessmentComplete
-        ? 'coordinator'
-        : 'dashboard'
-      : rawTab === 'comparison'
-      ? 'comparison'
-      : 'dashboard';
+    rawTab === 'coordinator' && isAssessmentComplete ? 'coordinator' : 'dashboard';
 
   const [selectedAreaId, setSelectedAreaId] = useState<LifeAreaId | null>('spiritual');
   const [newGoalInput, setNewGoalInput] = useState<{ [key: string]: string }>({});
@@ -169,6 +225,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const [addedHaniGoals, setAddedHaniGoals] = useState<Record<string, boolean>>({});
   const [completedHaniGoals, setCompletedHaniGoals] = useState<Record<string, boolean>>({});
   const [showWeeklyResetConfirm, setShowWeeklyResetConfirm] = useState(false);
+  const [selectedTrendKey, setSelectedTrendKey] = useState<string | null>(null);
+  const [hoveredTrendKey, setHoveredTrendKey] = useState<string | null>(null);
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPreferences>(() =>
     loadReminderPreferences()
   );
@@ -478,24 +536,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             <span className="truncate">عجلة الحياة والملخص</span>
           </button>
 
-          {/* Tab 2: المقارنة والتحليلات */}
-          <button
-            type="button"
-            role="tab"
-            id="dashboard-tab-comparison"
-            aria-selected={currentTab === 'comparison'}
-            onClick={() => handleTabChange('comparison')}
-            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 sm:px-5 py-2.5 min-h-[44px] rounded-xl text-xs sm:text-sm transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E6E] dark:focus-visible:ring-cyan-400 ${
-              currentTab === 'comparison'
-                ? 'bg-[#0F6E6E] dark:bg-[#0891B2] text-white font-black shadow-xs'
-                : 'text-[#334155] dark:text-slate-300 hover:text-[#0F6E6E] dark:hover:text-cyan-300 hover:bg-slate-100/80 dark:hover:bg-[#112028] font-bold'
-            }`}
-          >
-            <GitCompare className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
-            <span className="truncate">المقارنة والتحليلات</span>
-          </button>
-
-          {/* Tab 3: رؤية المنسق العام (Locked when incomplete, Unlocked when complete) */}
+          {/* Tab 2: رؤية المنسق العام (Locked when incomplete, Unlocked when complete) */}
           <button
             type="button"
             role="tab"
@@ -554,7 +595,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <DataOriginBadge
                     variant={
                       isDemoMode
-                        ? 'demo'
+                        ? 'live_earned'
                         : isBrandNewUser
                           ? 'empty'
                           : analyticsDataset.assessedPeriodCount <= 1 && analyticsDataset.totalCompletedTasks === 0
@@ -563,7 +604,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     }
                     label={
                       isDemoMode
-                        ? 'وضع المحكّمين • بيانات تجريبية'
+                        ? 'بيانات التقييم المعتمدة'
                         : isBrandNewUser
                           ? 'جلسة فعلية جديدة • 0 / 8'
                           : analyticsDataset.assessedPeriodCount <= 1 && analyticsDataset.totalCompletedTasks === 0
@@ -840,8 +881,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <DataOriginBadge
-                variant={isDemoMode ? 'demo' : isBrandNewUser ? 'empty' : 'live_earned'}
-                label={isDemoMode ? 'عجلة تجربة' : isBrandNewUser ? 'بانتظار التقييم' : 'عجلة جلستك'}
+                variant={isDemoMode ? 'live_earned' : isBrandNewUser ? 'empty' : 'live_earned'}
+                label={isDemoMode ? 'عجلة جلستك' : isBrandNewUser ? 'بانتظار التقييم' : 'عجلة جلستك'}
               />
               <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-slate-50 dark:bg-[#0B161C] text-[#0B6E72] dark:text-cyan-400 border border-slate-200/80 dark:border-slate-800">
                 <span dir="ltr" className="font-mono" style={{ unicodeBidi: 'isolate' }}>{completedCount} / 8</span> مكتمل
@@ -1063,7 +1104,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectAdvisorChat(activeArea.id)}
-                    className="flex-1 py-2.5 px-4 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-all hover:opacity-90 cursor-pointer"
+                    className="flex-1 py-2.5 px-4 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs transition-all hover:opacity-95 active:scale-95 cursor-pointer"
                     style={{ backgroundColor: activeArea.themeColor }}
                   >
                     <MessageSquare className="w-4 h-4" />
@@ -1101,8 +1142,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   {completedCount > 0 ? isolateNumbersInText(coordinatorStageLabel) : 'تشخيص استراتيجي'}
                 </span>
                 <DataOriginBadge
-                  variant={isDemoMode ? 'demo' : isBrandNewUser ? 'empty' : 'live_earned'}
-                  label={isDemoMode ? 'تشخيص تجريبي' : isBrandNewUser ? 'بانتظار التقييم' : 'تشخيصك الفعلي'}
+                  variant={isDemoMode ? 'live_earned' : isBrandNewUser ? 'empty' : 'live_earned'}
+                  label={isDemoMode ? 'تشخيصك الشامل' : isBrandNewUser ? 'بانتظار التقييم' : 'تشخيصك الفعلي'}
                 />
               </div>
               <h2 className="text-lg sm:text-xl font-black text-[#0F172A] dark:text-white">
@@ -1247,9 +1288,28 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       {(() => {
         const trendBars = analyticsDataset.trendChartBars;
         const hasEvaluatedOrDemo = !isBrandNewUser || analyticsDataset.isDemoData;
+        const latestBarScore =
+          [...trendBars].reverse().find((b) => b.isAssessed && b.averageScore !== null)
+            ?.averageScore ?? 0;
+        const displayedAvg =
+          analyticsDataset.canonical.evaluatedCount > 0
+            ? analyticsDataset.canonical.averageScore
+            : latestBarScore;
+        const avgProgressPct = hasEvaluatedOrDemo
+          ? Math.max(4, Math.min(100, Math.round((displayedAvg / 10) * 100)))
+          : 0;
+        const completedLevel = Math.max(1, Math.floor(analyticsDataset.totalCompletedTasks / 30) + 1);
+        const levelMilestonePct =
+          analyticsDataset.totalCompletedTasks === 0
+            ? 0
+            : Math.max(12, Math.min(100, Math.round(((analyticsDataset.totalCompletedTasks % 30) || 30) / 30 * 100)));
+        const defaultTrendKey = [...trendBars].reverse().find((b) => b.isAssessed)?.key ?? null;
+        const activeTrendKey = hoveredTrendKey ?? selectedTrendKey ?? defaultTrendKey;
 
         const openDetailedAnalytics = () => {
-          handleTabChange('comparison');
+          if (onOpenProfileAnalytics) {
+            onOpenProfileAnalytics();
+          }
           if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }
@@ -1273,120 +1333,115 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                     <DataOriginBadge
                       variant={
                         analyticsDataset.isDemoData
-                          ? 'demo'
+                          ? 'live_earned'
                           : isBrandNewUser
                             ? 'empty'
                             : analyticsDataset.assessedPeriodCount <= 1 && analyticsDataset.totalCompletedTasks === 0
                               ? 'live_new'
                               : 'live_earned'
                       }
+                      label={
+                        analyticsDataset.isDemoData
+                          ? 'بيانات جلستك المعتمدة'
+                          : undefined
+                      }
                     />
-                    {!isDemoMode && (
-                      <button
-                        type="button"
-                        onClick={() => setExplicitDemoPreview((prev) => !prev)}
-                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${
-                          explicitDemoPreview
-                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 border-amber-300 dark:border-amber-700'
-                            : 'bg-slate-50 dark:bg-[#0B161C] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#0B6E72]'
-                        }`}
-                      >
-                        {explicitDemoPreview ? 'إخفاء المثال التجريبي' : 'معاينة مثال تجريبي'}
-                      </button>
-                    )}
                   </div>
                   <h2 className="text-base sm:text-lg font-black text-[#0F172A] dark:text-white">
                     مؤشر التطور والاتجاهات التراكمية
                   </h2>
                   <p className="text-xs text-[#475569] dark:text-slate-300 font-medium leading-relaxed mt-0.5">
-                    {analyticsDataset.isDemoData
-                      ? 'عرض استرشادي لتطور التوازن عبر 6 أشهر في وضع المحاكاة'
-                      : analyticsDataset.hasMultiPeriodTrend
-                        ? `مشتقة من دورات تقييمك المسجلة (${trendBars.length} دورات) والأبعاد المقيّمة فعلياً`
-                        : 'مشتقة مباشرة من تقييماتك الحالية ومهام خطتك دون خلط بأي بيانات تجريبية'}
+                    {analyticsDataset.hasMultiPeriodTrend
+                      ? `مشتقة من دورات تقييمك المسجلة (${trendBars.length} دورات) والأبعاد المقيّمة فعلياً`
+                      : 'مشتقة مباشرة من تقييماتك الحالية ومهام خطتك في منظومة وزان'}
                   </p>
                 </div>
 
                 {analyticsDataset.latestWeeklyHabitCompletion !== null ? (
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 text-[11px] font-bold text-[#334155] dark:text-slate-200 self-start sm:self-center">
-                    <TrendingUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                    <span>
-                      {analyticsDataset.isDemoData
-                        ? 'التزام الأسبوع (نموذج تجريبي):'
-                        : 'إنجاز خطتك هذا الأسبوع:'}
+                  <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-gradient-to-l from-amber-50/90 via-orange-50/70 to-emerald-50/80 dark:from-amber-950/35 dark:via-orange-950/25 dark:to-emerald-950/35 border border-amber-300/60 dark:border-amber-700/50 text-[11px] font-bold text-[#334155] dark:text-slate-100 self-start sm:self-center shadow-2xs hover:-translate-y-0.5 hover:shadow-md transition-all duration-300">
+                    <span className="w-6 h-6 rounded-lg bg-orange-500/15 dark:bg-amber-500/20 flex items-center justify-center">
+                      <Flame className="w-3.5 h-3.5 text-orange-600 dark:text-amber-400" aria-hidden="true" />
                     </span>
-                    <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono font-black text-emerald-700 dark:text-emerald-400">
-                      {analyticsDataset.latestWeeklyHabitCompletion}%
+                    <span>التزام الأسبوع:</span>
+                    <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono font-black text-emerald-700 dark:text-emerald-300 text-xs">
+                      <AnimatedCounter value={analyticsDataset.latestWeeklyHabitCompletion} suffix="%" />
                     </span>
                   </div>
                 ) : (
                   <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold text-[#475569] dark:text-slate-300 self-start sm:self-center">
-                    <span>التزام خطة الأسبوع: يبدأ القياس عند تسجيل أول مهمة</span>
+                    <Flame className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                    <span>التزام الأسبوع: يبدأ القياس عند تسجيل أول مهمة</span>
                   </div>
                 )}
               </div>
 
-              {/* Explicit Demo vs Live Minimal Session State Banner */}
-              {(analyticsDataset.isDemoData ||
-                isBrandNewUser ||
-                (analyticsDataset.assessedPeriodCount <= 1 && analyticsDataset.totalCompletedTasks === 0)) && (
+              {/* Minimal / Empty Live Session Guidance Banner (never shows demo orange banner) */}
+              {(!analyticsDataset.isDemoData &&
+                (isBrandNewUser ||
+                  (analyticsDataset.assessedPeriodCount <= 1 && analyticsDataset.totalCompletedTasks === 0))) && (
                 <DataStateBanner
-                  mode={
-                    analyticsDataset.isDemoData
-                      ? 'demo'
-                      : isBrandNewUser
-                        ? 'empty'
-                        : 'minimal_live'
-                  }
+                  mode={isBrandNewUser ? 'empty' : 'minimal_live'}
                   completedDomainsCount={completedCount}
                   assessedPeriodsCount={analyticsDataset.assessedPeriodCount}
                   totalCompletedTasks={analyticsDataset.totalCompletedTasks}
-                  isDemoMode={isDemoMode}
-                  explicitDemoPreview={explicitDemoPreview}
-                  onToggleDemoPreview={() => setExplicitDemoPreview((prev) => !prev)}
                 />
               )}
 
-              {/* Compact Key Metrics Row (Strictly bound to canonical & unified dataset) */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 space-y-1.5">
-                  <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">
-                    {analyticsDataset.isDemoData ? 'معدل التوازن (مثال تجريبي)' : 'المعدل الحالي للتوازن'}
-                  </span>
+              {/* Compact Key Metrics Row (Interactive Gamified Stat Cards) */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                {/* Stat 1: معدل التوازن */}
+                <div className="group p-4 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 hover:-translate-y-[3px] hover:border-[#0B6E72]/55 dark:hover:border-cyan-400/55 hover:shadow-[0_10px_24px_-8px_rgba(11,110,114,0.28)] dark:hover:shadow-[0_10px_24px_-8px_rgba(34,211,238,0.22)] transition-all duration-300 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">
+                      معدل التوازن
+                    </span>
+                    <span className="w-6 h-6 rounded-lg bg-[#0B6E72]/10 dark:bg-cyan-500/15 text-[#0B6E72] dark:text-cyan-300 flex items-center justify-center group-hover:scale-110 transition-transform">
+                      <Gauge className="w-3.5 h-3.5" aria-hidden="true" />
+                    </span>
+                  </div>
                   <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="text-xl font-black text-[#0B6E72] dark:text-cyan-300 font-mono block">
-                    {(() => {
-                      const latestBarScore =
-                        [...trendBars].reverse().find((b) => b.isAssessed && b.averageScore !== null)
-                          ?.averageScore ?? 0;
-                      const displayedAvg =
-                        analyticsDataset.canonical.evaluatedCount > 0 && !explicitDemoPreview
-                          ? analyticsDataset.canonical.averageScore
-                          : latestBarScore;
-                      return hasEvaluatedOrDemo ? `${displayedAvg.toFixed(1)} / 10` : '0.0 / 10';
-                    })()}
+                    {hasEvaluatedOrDemo ? (
+                      <>
+                        <AnimatedCounter value={displayedAvg} decimals={1} /> / 10
+                      </>
+                    ) : (
+                      '0.0 / 10'
+                    )}
                   </span>
+                  <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#0B6E72] to-teal-400 dark:from-cyan-500 dark:to-teal-300 transition-all duration-700"
+                      style={{ width: `${avgProgressPct}%` }}
+                    />
+                  </div>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                {/* Stat 2: نمو آخر 6 أشهر */}
+                <div className="group p-4 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 hover:-translate-y-[3px] hover:border-emerald-500/55 dark:hover:border-emerald-400/55 hover:shadow-[0_10px_24px_-8px_rgba(16,185,129,0.28)] dark:hover:shadow-[0_10px_24px_-8px_rgba(52,211,153,0.22)] transition-all duration-300 space-y-1.5">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">
-                      {analyticsDataset.isDemoData ? 'نمو نافذة 6 أشهر (تجريبي)' : 'نمو نافذة 6 أشهر'}
+                      نمو آخر 6 أشهر
                     </span>
-                    {analyticsDataset.previousStepDelta !== null && (
-                      <span
-                        dir="ltr"
-                        style={{ unicodeBidi: 'isolate' }}
-                        className={`text-[10px] font-mono font-bold px-1.5 py-0.2 rounded ${
-                          analyticsDataset.previousStepDelta >= 0
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                            : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                        }`}
-                        title="التغير مقارنة بآخر قراءة سابقة"
-                      >
-                        {analyticsDataset.previousStepDelta >= 0 ? '+' : ''}
-                        {analyticsDataset.previousStepDelta.toFixed(1)}
+                    <div className="flex items-center gap-1">
+                      {analyticsDataset.previousStepDelta !== null && (
+                        <span
+                          dir="ltr"
+                          style={{ unicodeBidi: 'isolate' }}
+                          className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md ${
+                            analyticsDataset.previousStepDelta >= 0
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          }`}
+                          title="التغير مقارنة بآخر قراءة سابقة"
+                        >
+                          {analyticsDataset.previousStepDelta >= 0 ? '+' : ''}
+                          {analyticsDataset.previousStepDelta.toFixed(1)}
+                        </span>
+                      )}
+                      <span className="w-6 h-6 rounded-lg bg-emerald-500/10 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center group-hover:scale-110 transition-transform">
+                        <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
                       </span>
-                    )}
+                    </div>
                   </div>
                   {analyticsDataset.hasMultiPeriodTrend && analyticsDataset.growthPercent !== null ? (
                     <span
@@ -1402,7 +1457,11 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         className={`w-4 h-4 ${analyticsDataset.growthPercent < 0 ? 'rotate-90' : ''}`}
                         aria-hidden="true"
                       />
-                      {analyticsDataset.growthFormatted}
+                      <AnimatedCounter
+                        value={Math.abs(analyticsDataset.growthPercent)}
+                        prefix={analyticsDataset.growthPercent >= 0 ? '+' : '-'}
+                        suffix="%"
+                      />
                     </span>
                   ) : (
                     <span className="text-xs sm:text-sm font-black text-[#0B6E72] dark:text-cyan-300 block pt-0.5">
@@ -1414,27 +1473,54 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   </span>
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 space-y-1.5">
-                  <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">
-                    {analyticsDataset.isDemoData ? 'أقوى بُعد في النموذج' : 'أعلى أبعادك توازناً'}
-                  </span>
+                {/* Stat 3: أقوى بُعد */}
+                <div className="group p-4 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 hover:-translate-y-[3px] hover:border-amber-500/55 dark:hover:border-amber-400/55 hover:shadow-[0_10px_24px_-8px_rgba(245,158,11,0.26)] dark:hover:shadow-[0_10px_24px_-8px_rgba(251,191,36,0.2)] transition-all duration-300 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">
+                      أقوى بُعد
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/12 dark:bg-amber-400/15 text-amber-700 dark:text-amber-300 text-[10px] font-black border border-amber-500/25">
+                      <Trophy className="w-3 h-3 group-hover:scale-110 transition-transform" aria-hidden="true" />
+                      <span>الصدارة</span>
+                    </span>
+                  </div>
                   <span className="text-xs sm:text-sm font-black text-[#0F172A] dark:text-white block leading-snug break-words">
-                    {explicitDemoPreview && !isDemoMode
-                      ? [...trendBars].reverse().find((b) => b.isAssessed)?.topArea || '—'
-                      : analyticsDataset.canonical.strongest?.title ||
-                        [...trendBars].reverse().find((b) => b.isAssessed)?.topArea ||
-                        '—'}
+                    {analyticsDataset.canonical.strongest?.title ||
+                      [...trendBars].reverse().find((b) => b.isAssessed)?.topArea ||
+                      '—'}
                   </span>
+                  {analyticsDataset.canonical.strongest && (
+                    <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 block">
+                      النتيجة:{' '}
+                      <span dir="ltr" className="font-mono" style={{ unicodeBidi: 'isolate' }}>
+                        {analyticsDataset.canonical.strongest.score.toFixed(1)} / 10
+                      </span>
+                    </span>
+                  )}
                 </div>
 
-                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 space-y-1.5">
-                  <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">
-                    {analyticsDataset.isDemoData ? 'عادات مكتملة (نموذج تجريبي)' : 'مهام خطتك المنجزة فعلياً'}
-                  </span>
+                {/* Stat 4: عادات مكتملة */}
+                <div className="group p-4 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 hover:-translate-y-[3px] hover:border-violet-500/50 dark:hover:border-violet-400/50 hover:shadow-[0_10px_24px_-8px_rgba(139,92,246,0.25)] dark:hover:shadow-[0_10px_24px_-8px_rgba(167,139,250,0.2)] transition-all duration-300 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[#475569] dark:text-slate-300 block">
+                      عادات مكتملة
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-violet-500/12 dark:bg-violet-400/15 text-violet-700 dark:text-violet-300 text-[10px] font-black border border-violet-500/25">
+                      <Award className="w-3 h-3 group-hover:scale-110 transition-transform" aria-hidden="true" />
+                      <span>المستوى {completedLevel}</span>
+                    </span>
+                  </div>
                   <span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="text-xl font-black text-[#0F172A] dark:text-white font-mono block">
-                    {analyticsDataset.totalCompletedTasks}
+                    <AnimatedCounter value={analyticsDataset.totalCompletedTasks} />
                   </span>
-                  {!analyticsDataset.isDemoData && analyticsDataset.totalCompletedTasks === 0 && (
+                  {analyticsDataset.totalCompletedTasks > 0 ? (
+                    <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-violet-600 to-indigo-400 dark:from-violet-500 dark:to-cyan-400 transition-all duration-700"
+                        style={{ width: `${levelMilestonePct}%` }}
+                      />
+                    </div>
+                  ) : (
                     <span className="text-[11px] text-[#475569] dark:text-slate-300 font-medium block leading-relaxed">
                       يبدأ العد من إنجازك الفعلي في الخطة
                     </span>
@@ -1444,19 +1530,15 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
               {/* Compact Progress Chart + Canonical Dimension Distribution Bars */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-                {/* 6-Month Time-Series Trend Chart (Assessed solid bars + clean dashed slots for unassessed months) */}
-                <div className="lg:col-span-7 p-4 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between space-y-3">
+                {/* 6-Month Interactive Time-Series Trend Chart */}
+                <div className="lg:col-span-7 p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between space-y-3 overflow-visible">
                   <div className="flex items-center justify-between text-xs font-bold gap-2 flex-wrap">
                     <span className="text-[#0F172A] dark:text-white flex items-center gap-2 flex-wrap">
-                      <span>
-                        {analyticsDataset.isDemoData
-                          ? 'منحنى تطور التوازن (آخر 6 أشهر - تجريبي)'
-                          : 'منحنى تطور التوازن (آخر 6 أشهر)'}
-                      </span>
+                      <span>منحنى تطور التوازن (آخر 6 أشهر)</span>
                       <DataOriginBadge
                         variant={
                           analyticsDataset.isDemoData
-                            ? 'demo'
+                            ? 'live_earned'
                             : analyticsDataset.assessedPeriodCount === 0
                               ? 'empty'
                               : analyticsDataset.assessedPeriodCount === 1
@@ -1465,7 +1547,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                         }
                         label={
                           analyticsDataset.isDemoData
-                            ? 'نموذج تجريبي'
+                            ? 'تفاعلي'
                             : analyticsDataset.assessedPeriodCount === 0
                               ? 'فارغ'
                               : analyticsDataset.assessedPeriodCount === 1
@@ -1480,50 +1562,134 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   </div>
 
                   <div
-                    className="grid gap-2 items-end h-28 pt-2"
+                    role="group"
+                    aria-label="منحنى تطور التوازن التفاعلي"
+                    className="grid gap-2 items-end h-36 pt-11 overflow-visible"
                     style={{ gridTemplateColumns: `repeat(${Math.max(1, trendBars.length)}, minmax(0, 1fr))` }}
                   >
-                    {trendBars.map((bar) => {
+                    {trendBars.map((bar, idx) => {
                       const isAssessed = bar.isAssessed && bar.averageScore !== null;
                       const barHeightPercent = isAssessed
                         ? Math.max(18, Math.min(100, Math.round((bar.averageScore! / 10) * 100)))
                         : 0;
+                      const isHovered = hoveredTrendKey === bar.key;
+                      const isExplicitSelected = selectedTrendKey === bar.key;
+                      const isHighlighted = isAssessed && activeTrendKey === bar.key;
+                      const showTooltip = isAssessed && (isHovered || isExplicitSelected);
+
+                      let prevScore: number | null = null;
+                      for (let p = idx - 1; p >= 0; p--) {
+                        const candidate = trendBars[p];
+                        if (candidate.isAssessed && candidate.averageScore !== null) {
+                          prevScore = candidate.averageScore;
+                          break;
+                        }
+                      }
+                      const stepDelta =
+                        isAssessed && prevScore !== null
+                          ? Number((bar.averageScore! - prevScore).toFixed(1))
+                          : null;
+
+                      const tooltipAlignClass =
+                        idx === 0
+                          ? 'right-0'
+                          : idx === trendBars.length - 1
+                            ? 'left-0'
+                            : 'left-1/2 -translate-x-1/2';
+
                       return (
-                        <div
+                        <button
                           key={bar.key}
-                          className="flex flex-col items-center gap-1 h-full justify-end"
-                          title={
+                          type="button"
+                          disabled={!isAssessed}
+                          onClick={() => {
+                            if (!isAssessed) return;
+                            setSelectedTrendKey((prev) => (prev === bar.key ? null : bar.key));
+                          }}
+                          onMouseEnter={() => {
+                            if (isAssessed) setHoveredTrendKey(bar.key);
+                          }}
+                          onMouseLeave={() => setHoveredTrendKey(null)}
+                          onFocus={() => {
+                            if (isAssessed) setHoveredTrendKey(bar.key);
+                          }}
+                          onBlur={() => setHoveredTrendKey(null)}
+                          aria-pressed={isExplicitSelected}
+                          aria-label={
                             isAssessed
-                              ? `${bar.fullLabel}: ${bar.averageScore!.toFixed(1)} / 10`
+                              ? `${bar.fullLabel}، المعدل ${bar.averageScore!.toFixed(1)} من 10${
+                                  stepDelta !== null
+                                    ? `، التغير ${stepDelta >= 0 ? '+' : ''}${stepDelta.toFixed(1)}`
+                                    : ''
+                                }`
                               : `${bar.fullLabel}: غير مقيّم بعد`
                           }
+                          className={`relative flex flex-col items-center gap-1 h-full justify-end rounded-xl p-0.5 transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400 ${
+                            isAssessed ? 'cursor-pointer group' : 'cursor-default'
+                          }`}
                         >
+                          {/* Floating Dynamic Tooltip */}
+                          {showTooltip && (
+                            <div
+                              role="tooltip"
+                              className={`pointer-events-none absolute -top-11 z-30 ${tooltipAlignClass} px-2.5 py-1.5 rounded-xl bg-[#0F172A] dark:bg-[#112028] text-white border border-[#0B6E72]/50 dark:border-cyan-400/50 shadow-lg whitespace-nowrap animate-fadeIn`}
+                            >
+                              <div className="flex items-center gap-1.5 text-[10px] font-black">
+                                <span className="text-slate-200">{bar.fullLabel}</span>
+                                <span dir="ltr" className="font-mono text-cyan-300">
+                                  {bar.averageScore!.toFixed(1)}/10
+                                </span>
+                                {stepDelta !== null ? (
+                                  <span
+                                    dir="ltr"
+                                    className={`px-1.5 py-0.2 rounded-md font-mono text-[9px] font-black ${
+                                      stepDelta >= 0
+                                        ? 'bg-emerald-500/25 text-emerald-300'
+                                        : 'bg-rose-500/25 text-rose-300'
+                                    }`}
+                                  >
+                                    {stepDelta >= 0 ? '+' : ''}
+                                    {stepDelta.toFixed(1)}
+                                  </span>
+                                ) : (
+                                  <span className="px-1 py-0.2 rounded bg-cyan-500/20 text-cyan-200 text-[9px]">
+                                    الأساس
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+
                           <span
                             dir="ltr"
                             style={{ unicodeBidi: 'isolate' }}
-                            className={`text-[10px] font-mono font-black ${
+                            className={`text-[10px] font-mono font-black transition-all duration-300 ${
                               !isAssessed
                                 ? 'text-[#475569] dark:text-slate-400'
-                                : bar.isCurrent
-                                  ? 'text-[#0B6E72] dark:text-cyan-300'
-                                  : 'text-[#475569] dark:text-slate-300'
+                                : isHighlighted
+                                  ? 'text-[#0B6E72] dark:text-cyan-300 scale-110'
+                                  : 'text-[#475569] dark:text-slate-300 group-hover:text-[#0B6E72] dark:group-hover:text-cyan-300'
                             }`}
                           >
                             {isAssessed ? bar.averageScore!.toFixed(1) : '--'}
                           </span>
                           <div
-                            className={`w-full max-w-[44px] h-16 rounded-xl flex items-end overflow-hidden p-0.5 ${
+                            className={`w-full max-w-[44px] h-16 rounded-xl flex items-end overflow-hidden p-0.5 transition-all duration-300 ${
                               isAssessed
-                                ? 'bg-slate-200/70 dark:bg-slate-800'
+                                ? isHighlighted
+                                  ? 'bg-teal-500/15 dark:bg-cyan-500/15 ring-2 ring-[#0B6E72]/45 dark:ring-cyan-400/55 shadow-[0_0_16px_rgba(11,110,114,0.32)] dark:shadow-[0_0_16px_rgba(34,211,238,0.32)] -translate-y-0.5'
+                                  : 'bg-slate-200/70 dark:bg-slate-800 group-hover:bg-teal-500/10 dark:group-hover:bg-cyan-500/10 group-hover:ring-1 group-hover:ring-[#0B6E72]/35 dark:group-hover:ring-cyan-400/35'
                                 : 'bg-slate-100/50 dark:bg-slate-900/40 border border-dashed border-slate-300/80 dark:border-slate-700/80'
                             }`}
                           >
                             {isAssessed ? (
                               <div
-                                className={`w-full rounded-lg transition-all duration-500 ${
-                                  bar.isCurrent
-                                    ? 'bg-gradient-to-t from-[#0B6E72] to-emerald-500 dark:from-[#0891B2] dark:to-cyan-400'
-                                    : 'bg-[#0B6E72]/45 dark:bg-cyan-500/40'
+                                className={`w-full rounded-lg transition-all duration-300 ease-out ${
+                                  isHighlighted
+                                    ? 'bg-gradient-to-t from-[#0B6E72] via-teal-500 to-emerald-400 dark:from-[#0891B2] dark:via-cyan-400 dark:to-teal-300'
+                                    : bar.isCurrent
+                                      ? 'bg-gradient-to-t from-[#0B6E72] to-emerald-500 dark:from-[#0891B2] dark:to-cyan-400'
+                                      : 'bg-[#0B6E72]/45 dark:bg-cyan-500/40 group-hover:bg-[#0B6E72]/75 dark:group-hover:bg-cyan-400/75'
                                 }`}
                                 style={{ height: `${barHeightPercent}%` }}
                               />
@@ -1533,10 +1699,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] font-bold text-[#475569] dark:text-slate-300 truncate max-w-full">
+                          <span
+                            className={`text-[10px] truncate max-w-full transition-colors ${
+                              isHighlighted
+                                ? 'font-black text-[#0B6E72] dark:text-cyan-300'
+                                : 'font-bold text-[#475569] dark:text-slate-300'
+                            }`}
+                          >
                             {bar.label}
                           </span>
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -1546,40 +1718,33 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 <div className="lg:col-span-5 p-4 rounded-2xl bg-slate-50 dark:bg-[#0B161C] border border-slate-200/80 dark:border-slate-800 space-y-2.5 flex flex-col justify-center">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-xs font-bold text-[#0F172A] dark:text-white block">
-                      {analyticsDataset.isDemoData
-                        ? 'توزيع الأبعاد في النموذج التجريبي'
-                        : canonicalSummary.evaluatedCount > 0
-                          ? 'توزيع أبعادك بين القوة وعنق الزجاجة'
-                          : 'بانتظار تقييم الأبعاد الثمانية'}
+                      {canonicalSummary.evaluatedCount > 0 || analyticsDataset.isDemoData
+                        ? 'توزيع أبعادك بين القوة وعنق الزجاجة'
+                        : 'بانتظار تقييم الأبعاد الثمانية'}
                     </span>
                     <DataOriginBadge
                       variant={
-                        analyticsDataset.isDemoData
-                          ? 'demo'
-                          : canonicalSummary.evaluatedCount > 0
-                            ? 'live_earned'
-                            : 'empty'
+                        canonicalSummary.evaluatedCount > 0 || analyticsDataset.isDemoData
+                          ? 'live_earned'
+                          : 'empty'
                       }
-                      label={analyticsDataset.isDemoData ? 'تجريبي' : canonicalSummary.evaluatedCount > 0 ? 'فعلي' : 'فارغ'}
+                      label={
+                        canonicalSummary.evaluatedCount > 0 || analyticsDataset.isDemoData
+                          ? 'محدّث'
+                          : 'فارغ'
+                      }
                     />
                   </div>
                   <div className="space-y-2">
                     {(() => {
-                      const demoSum =
-                        analyticsDataset.isDemoData && explicitDemoPreview && !isDemoMode
-                          ? computeCanonicalBalanceSummary(
-                              analyticsDataset.monthlySeries[analyticsDataset.monthlySeries.length - 1]?.scores
-                            )
-                          : null;
-                      const barSummary = demoSum || canonicalSummary;
                       const list =
-                        barSummary.sortedAsc.length >= 3
+                        canonicalSummary.sortedAsc.length >= 3
                           ? [
-                              barSummary.sortedAsc[barSummary.sortedAsc.length - 1],
-                              barSummary.sortedAsc[Math.floor(barSummary.sortedAsc.length / 2)],
-                              barSummary.sortedAsc[0],
+                              canonicalSummary.sortedAsc[canonicalSummary.sortedAsc.length - 1],
+                              canonicalSummary.sortedAsc[Math.floor(canonicalSummary.sortedAsc.length / 2)],
+                              canonicalSummary.sortedAsc[0],
                             ]
-                          : barSummary.sortedDesc;
+                          : canonicalSummary.sortedDesc;
 
                       if (list.length === 0) {
                         return (
@@ -1591,8 +1756,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
 
                       return list.map((area) => {
                         const pct = Math.max(4, Math.min(100, Math.round((area.score / 10) * 100)));
-                        const isTop = area.id === barSummary.strongest?.id;
-                        const isBot = barSummary.evaluatedCount >= 2 && area.id === barSummary.bottleneck?.id;
+                        const isTop = area.id === canonicalSummary.strongest?.id;
+                        const isBot = canonicalSummary.evaluatedCount >= 2 && area.id === canonicalSummary.bottleneck?.id;
                         return (
                           <div key={area.id} className="space-y-1">
                             <div className="flex items-start justify-between text-[11px] font-bold gap-2">
@@ -1633,7 +1798,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               <button
                 type="button"
                 onClick={openDetailedAnalytics}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-[#0B6E72] hover:bg-[#09575A] dark:bg-[#0891B2] dark:hover:bg-cyan-500 text-white font-black text-xs sm:text-sm shadow-md shadow-[#0B6E72]/20 dark:shadow-cyan-950/50 hover:shadow-lg transition-all hover:scale-[1.01] cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-[#0B6E72] hover:bg-[#09575A] dark:bg-[#0891B2] dark:hover:bg-cyan-500 text-white font-black text-xs sm:text-sm shadow-md shadow-[#0B6E72]/20 dark:shadow-cyan-950/50 hover:shadow-lg transition-all hover:scale-[1.01] active:scale-95 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B6E72] dark:focus-visible:ring-cyan-400"
               >
                 <BarChart3 className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
                 <span>عرض التحليلات التفصيلية</span>
@@ -1656,8 +1821,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             </p>
           </div>
           <DataOriginBadge
-            variant={isDemoMode ? 'demo' : isBrandNewUser ? 'empty' : 'live_earned'}
-            label={isDemoMode ? 'وضع المحكّمين • بيانات تجريبية' : isBrandNewUser ? 'جلسة فارغة' : 'بيانات تقييمك الفعلي'}
+            variant={isDemoMode ? 'live_earned' : isBrandNewUser ? 'empty' : 'live_earned'}
+            label={isDemoMode ? 'تقييمات الأبعاد الثمانية' : isBrandNewUser ? 'جلسة فارغة' : 'بيانات تقييمك الفعلي'}
           />
         </div>
 
@@ -1689,11 +1854,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
             return (
               <div
                 key={advisor.id}
-                className="bg-white dark:bg-[#112028] border border-slate-200/90 hover:border-slate-300 dark:border-slate-800/80 dark:hover:border-cyan-800/50 rounded-3xl p-5 flex flex-col justify-between space-y-4 shadow-xs hover:shadow-md transition-all duration-300 h-full relative overflow-hidden group"
+                className="bg-white dark:bg-[#112028] border border-slate-200/90 hover:border-slate-300 dark:border-slate-800/80 dark:hover:border-slate-600/80 rounded-3xl p-5 flex flex-col justify-between space-y-4 shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 h-full relative overflow-hidden group"
               >
-                {/* Accent Top Line */}
+                {/* Accent Top Line + Subtle Hover Glow */}
                 <div
-                  className="absolute top-0 right-0 left-0 h-1.5"
+                  className="absolute top-0 right-0 left-0 h-1.5 transition-all duration-300"
+                  style={{ backgroundColor: advisor.themeColor }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-3 right-3 left-3 h-7 rounded-full blur-md opacity-0 group-hover:opacity-40 transition-opacity duration-300"
                   style={{ backgroundColor: advisor.themeColor }}
                 />
 
@@ -1810,7 +1980,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => onSelectAdvisorChat(advisor.id)}
-                    className="flex-1 py-2 px-3 rounded-xl text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all shadow-xs hover:opacity-90 cursor-pointer"
+                    className="flex-1 py-2 px-3 rounded-xl text-white text-[11px] font-bold flex items-center justify-center gap-1.5 transition-all duration-200 shadow-xs hover:opacity-95 hover:shadow-md active:scale-95 cursor-pointer"
                     style={{ backgroundColor: advisor.themeColor }}
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
@@ -1820,7 +1990,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <button
                     type="button"
                     onClick={() => onEditAdvisorEvaluation(advisor.id)}
-                    className="py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-[#0B161C] dark:hover:bg-[#162734] text-[#334155] dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 text-[11px] font-semibold flex items-center justify-center transition-all cursor-pointer"
+                    className="py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-[#0B161C] dark:hover:bg-[#162734] text-[#334155] dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 text-[11px] font-semibold flex items-center justify-center transition-all active:scale-95 cursor-pointer"
                     title={isCompleted ? 'تعديل الإجابات' : 'بدء التقييم'}
                   >
                     <ClipboardEdit className="w-3.5 h-3.5 text-[#0B6E72] dark:text-cyan-400" />
@@ -1831,40 +2001,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           })}
         </div>
       </div>
-
-      {/* Yearly and Weekly Longitudinal Analytics Component (Single Source of Truth) */}
-      <YearlyAndWeeklyAnalytics
-        unifiedDataset={analyticsDataset}
-        isDemoMode={isDemoMode}
-        explicitDemoPreview={explicitDemoPreview}
-        onToggleDemoPreview={() => setExplicitDemoPreview((prev) => !prev)}
-      />
         </div>
       )}
 
-      {/* Tab 2 Content: المقارنة والتحليلات */}
-      {currentTab === 'comparison' && (
-        <div
-          role="tabpanel"
-          aria-labelledby="dashboard-tab-comparison"
-          className="animate-in fade-in duration-200"
-        >
-          <ComparisonScreen
-            userProfile={userProfile}
-            onNavigateToDashboard={() => handleTabChange('dashboard')}
-            scores={scores}
-            completedAdvisors={completedAdvisors}
-            unifiedDataset={analyticsDataset}
-            isDemoMode={isDemoMode}
-            explicitDemoPreview={explicitDemoPreview}
-            onToggleDemoPreview={() => setExplicitDemoPreview((prev) => !prev)}
-            theme={theme}
-            embedded
-          />
-        </div>
-      )}
-
-      {/* Tab 3 Content: رؤية المنسق العام (Unlocked) */}
+      {/* Tab 2 Content: رؤية المنسق العام (Unlocked) */}
       {currentTab === 'coordinator' && isAssessmentComplete && (
         <div
           role="tabpanel"

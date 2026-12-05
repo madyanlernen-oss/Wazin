@@ -10,6 +10,7 @@ import { WazanLogo } from './components/WazanLogo';
 import { LandingScreen } from './screens/LandingScreen';
 import { AuthScreen } from './screens/AuthScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
+import { PersonalAccountScreen, PersonalAccountSection } from './screens/PersonalAccountScreen';
 import { UnifiedThirtyDayWorkspace } from './screens/UnifiedThirtyDayWorkspace';
 import { UnifiedAssessmentWorkspace } from './screens/UnifiedAssessmentWorkspace';
 import {
@@ -19,7 +20,6 @@ import {
   getStoredThirtyDayPlan,
   syncThirtyDayPlanWithScores,
 } from './utils/thirtyDayPlanGenerator';
-import { DemoModeBanner } from './components/DemoModeBanner';
 import { Menu, Sun, Moon } from 'lucide-react';
 import { ADVISORS_LIST } from './data/advisorsData';
 import {
@@ -95,6 +95,7 @@ export default function App() {
   });
 
   const [previousScreen, setPreviousScreen] = useState<Screen>('dashboard');
+  const [profileSection, setProfileSection] = useState<PersonalAccountSection>('all');
   const [lockedDirectorNoticeSeq, setLockedDirectorNoticeSeq] = useState<number>(0);
 
   const navigateTo = (newScreen: Screen) => {
@@ -106,6 +107,11 @@ export default function App() {
     }
     if (target === 'dashboard') {
       saveStoredDashboardTab('dashboard');
+    }
+    if (target === 'profile') {
+      setProfileSection('all');
+    } else if (target === 'comparison') {
+      setProfileSection('analytics');
     }
     if (target !== activeScreen) {
       setPreviousScreen(activeScreen);
@@ -172,7 +178,7 @@ export default function App() {
     setActiveScreen('login');
   };
 
-  // Handler: Activate Demo Mode for Hackathon Evaluators
+  // Handler: Activate Demo Mode
   const handleActivateDemo = () => {
     const demoState = activateDemoMode();
     setAppState(demoState);
@@ -182,31 +188,6 @@ export default function App() {
     setCoordinatorUnlockedInStorage(demoState.completedAdvisors.length >= 8);
     saveStoredDashboardTab('dashboard');
     setActiveScreen('onboarding'); // Direct to active live station
-  };
-
-  // Handler: Reset Demo Data back to pristine full state
-  const handleResetDemoData = () => {
-    const demoState = activateDemoMode();
-    setAppState(demoState);
-    setIsDemoMode(true);
-    setWeeklySessionKey((k) => k + 1);
-    setCoordinatorUnlockedInStorage(demoState.completedAdvisors.length >= 8);
-    saveStoredDashboardTab('dashboard');
-    setActiveScreen('onboarding');
-  };
-
-  // Handler: Switch from Demo Mode to a fresh profile
-  const handleStartFreshProfile = () => {
-    exitDemoMode();
-    purgeSessionArtifactsStorage();
-    clearStoredAssessmentSnapshots();
-    setIsDemoMode(false);
-    setWeeklySessionKey((k) => k + 1);
-    const fresh = getDefaultInitialState();
-    setAppState(fresh);
-    saveStoredState(fresh);
-    setAuthMode('signup');
-    setActiveScreen('login');
   };
 
   // Handler: Login Success (loads realistic sample state for demo user سعود المنصور, or clean state for new users)
@@ -695,7 +676,8 @@ export default function App() {
     director_summary: 'تقرير المنسق العام',
     thirty_day_plan: 'خطة 30 يوم',
     goals_matrix: 'خطة 30 يوم',
-    comparison: 'لوحة التحكم وعجلة الحياة',
+    comparison: 'الحساب الشخصي',
+    profile: 'الحساب الشخصي',
   };
 
   // If on landing or login screen, render with clean top navbar
@@ -747,7 +729,7 @@ export default function App() {
     <div className="min-h-screen bg-[#F4F8F7] dark:bg-[#071318] text-[#0F172A] dark:text-slate-100 font-['Tajawal',sans-serif] selection:bg-[#0B6E72]/20 selection:text-[#0B6E72] flex flex-row transition-colors duration-300">
       {/* Sidebar on the right in RTL */}
       <Sidebar
-        currentScreen={activeScreen as 'dashboard' | 'onboarding' | 'advisor_chat' | 'director_summary' | 'comparison' | 'goals_matrix'}
+        currentScreen={activeScreen as 'dashboard' | 'onboarding' | 'advisor_chat' | 'director_summary' | 'comparison' | 'goals_matrix' | 'profile'}
         onNavigate={(screen) => navigateTo(screen)}
         userProfile={appState.userProfile}
         onSignOut={handleSignOut}
@@ -762,19 +744,6 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col min-h-screen overflow-x-hidden">
-        {/* Subtle Top Banner in Demo Mode */}
-        {isDemoMode && (
-          <DemoModeBanner
-            onResetDemo={handleResetDemoData}
-            onStartFreshProfile={handleStartFreshProfile}
-            userName={appState.userProfile?.name}
-            completedCount={appState.completedAdvisors.length}
-            totalStations={8}
-            activeScreen={activeScreen}
-            hasDirectorReport={Boolean(appState.directorReport)}
-            hasThirtyDayPlan={Boolean(appState.thirtyDayPlan)}
-          />
-        )}
         {/* Mobile Header with Menu Toggle */}
         <header className="lg:hidden sticky top-0 z-20 bg-white/95 dark:bg-[#07111c]/95 backdrop-blur-md border-b border-slate-200/90 dark:border-slate-800 px-4 py-3 flex items-center justify-between shadow-xs transition-colors">
           <div className="flex items-center gap-3">
@@ -811,14 +780,12 @@ export default function App() {
 
         {/* Screen Routing */}
         <main className="flex-1 transition-all duration-300">
-          {(activeScreen === 'dashboard' || activeScreen === 'director_summary' || activeScreen === 'comparison') && (
+          {(activeScreen === 'dashboard' || activeScreen === 'director_summary') && (
             <DashboardScreen
               activeTab={
                 appState.completedAdvisors.length >= 8 &&
                 (activeScreen === 'director_summary' || getStoredDashboardTab() === 'coordinator')
                   ? 'coordinator'
-                  : activeScreen === 'comparison' || getStoredDashboardTab() === 'comparison'
-                  ? 'comparison'
                   : 'dashboard'
               }
               onSelectTab={(tab) => {
@@ -828,8 +795,6 @@ export default function App() {
                   } else {
                     setLockedDirectorNoticeSeq((s) => s + 1);
                   }
-                } else if (tab === 'comparison') {
-                  setActiveScreen('comparison');
                 } else {
                   setActiveScreen('dashboard');
                 }
@@ -851,6 +816,10 @@ export default function App() {
                 }
               }}
               onNavigateToThirtyDayPlan={() => setActiveScreen('thirty_day_plan')}
+              onOpenProfileAnalytics={() => {
+                setProfileSection('analytics');
+                setActiveScreen('profile');
+              }}
               onAddGoal={handleAddGoal}
               onAddEisenhowerGoal={handleAddEisenhowerGoal}
               onAddThirtyDayPlanGoal={handleAddThirtyDayPlanGoal}
@@ -859,6 +828,20 @@ export default function App() {
               lockedDirectorNoticeSeq={lockedDirectorNoticeSeq}
               isDemoMode={isDemoMode}
               thirtyDayPlan={appState.thirtyDayPlan}
+              theme={theme}
+            />
+          )}
+
+          {(activeScreen === 'profile' || activeScreen === 'comparison') && (
+            <PersonalAccountScreen
+              userProfile={appState.userProfile}
+              scores={appState.scores}
+              completedAdvisors={appState.completedAdvisors}
+              thirtyDayPlan={appState.thirtyDayPlan}
+              isDemoMode={isDemoMode}
+              initialSection={activeScreen === 'comparison' ? 'analytics' : profileSection}
+              onNavigateToDashboard={() => navigateTo('dashboard')}
+              onNavigateToAssessment={() => navigateTo('onboarding')}
               theme={theme}
             />
           )}

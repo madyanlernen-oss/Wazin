@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { RotateCcw, LogOut, X, Lock } from 'lucide-react';
+import { RotateCcw, LogOut, X, Lock, ChevronLeft } from 'lucide-react';
 import { Screen, UserProfile } from '../types/lifeBalance';
 import { WazanLogo } from './WazanLogo';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -166,8 +166,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
               (item.screen === 'thirty_day_plan' && currentScreen === 'goals_matrix') ||
               (item.screen === 'onboarding' && currentScreen === 'advisor_chat') ||
               (item.screen === 'dashboard' &&
-                (currentScreen === 'comparison' ||
-                  (currentScreen === 'director_summary' && !isDirectorUnlocked)));
+                currentScreen === 'director_summary' &&
+                !isDirectorUnlocked);
 
             return (
               <button
@@ -226,37 +226,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Bottom: User Card & Account Actions */}
       <div className="pt-4 border-t border-slate-200/90 dark:border-slate-800/80 space-y-3 flex-shrink-0">
-        {/* Compact User Account Card */}
-        <div className="p-2.5 rounded-2xl bg-slate-50/90 dark:bg-[#112028] border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2.5 shadow-2xs transition-colors">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {/* User Avatar */}
-            <div className="w-8 h-8 rounded-xl bg-white dark:bg-[#0B161C] border border-[#0F6E6E]/20 dark:border-cyan-500/30 text-[#0F6E6E] dark:text-cyan-300 font-black text-xs flex items-center justify-center flex-shrink-0 shadow-xs">
-              {avatarInitial}
-            </div>
-
-            {/* 6. User Name & Status: always show progress n من 8, email in title */}
-            <div
-              className="min-w-0 text-right"
-              title={userProfile?.email || undefined}
-            >
-              <span className="text-xs font-bold text-[#0F172A] dark:text-white block truncate leading-tight">
-                {userProfile?.name || 'مستخدم وزان'}
-              </span>
-              <span className="text-xs text-slate-600 dark:text-slate-400 block truncate mt-0.5">
-                <span>
-                  <span dir="ltr" className="[unicode-bidi:isolate] font-bold tabular-nums">
-                    {completedCount}
-                  </span>{' '}
-                  من 8 مكتمل
-                </span>
-              </span>
-            </div>
-          </div>
-
-          {/* 12, 14, 15. Calm, polite Logout Button (>= 44x44px, high contrast text-slate-600) */}
+        {/* Compact Clickable User Account Card (Profile Entry) + Separate Logout Button */}
+        <div
+          className={`p-1.5 rounded-2xl border flex items-center justify-between gap-1.5 shadow-2xs transition-colors ${
+            currentScreen === 'profile' || currentScreen === 'comparison'
+              ? 'bg-teal-50/85 dark:bg-[#112630] border-[#0F6E6E]/45 dark:border-cyan-500/50'
+              : 'bg-slate-50/90 dark:bg-[#112028] border-slate-200/80 dark:border-slate-800'
+          }`}
+        >
           <button
             type="button"
-            onClick={onSignOut}
+            onClick={() => handleSelectNav('profile')}
+            aria-label="فتح الحساب الشخصي"
+            aria-current={currentScreen === 'profile' ? 'page' : undefined}
+            title="فتح الحساب الشخصي ومقارنة التقييمات"
+            className="flex-1 min-w-0 p-1.5 rounded-xl flex items-center justify-between gap-2 text-right cursor-pointer border border-transparent hover:border-[#0F6E6E]/30 dark:hover:border-cyan-500/35 hover:bg-white/90 dark:hover:bg-[#162a35] transition-all group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E6E] dark:focus-visible:ring-cyan-400"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              {/* User Avatar */}
+              <div className="w-8 h-8 rounded-xl bg-white dark:bg-[#0B161C] border border-[#0F6E6E]/25 dark:border-cyan-500/35 text-[#0F6E6E] dark:text-cyan-300 font-black text-xs flex items-center justify-center flex-shrink-0 shadow-xs">
+                {avatarInitial}
+              </div>
+
+              {/* User Name & Progress Status */}
+              <div className="min-w-0 text-right">
+                <span className="text-xs font-bold text-[#0F172A] dark:text-white block truncate leading-tight">
+                  {userProfile?.name || 'مستخدم وزان'}
+                </span>
+                <span className="text-xs text-slate-600 dark:text-slate-400 block truncate mt-0.5">
+                  <span>
+                    <span dir="ltr" className="[unicode-bidi:isolate] font-bold tabular-nums">
+                      {completedCount}
+                    </span>{' '}
+                    من 8 مكتمل
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            <ChevronLeft
+              className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#0F6E6E] dark:text-slate-500 dark:group-hover:text-cyan-300 motion-safe:group-hover:-translate-x-0.5 transition-all flex-shrink-0"
+              aria-hidden="true"
+            />
+          </button>
+
+          {/* Strictly separate Logout Button */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSignOut();
+            }}
             title="تسجيل الخروج من الحساب"
             aria-label="تسجيل الخروج"
             className="min-w-[44px] min-h-[44px] w-[44px] h-[44px] rounded-xl text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-white dark:hover:bg-[#0B161C] border border-transparent hover:border-slate-200/80 dark:hover:border-slate-700/60 transition-all cursor-pointer flex-shrink-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E6E] dark:focus-visible:ring-cyan-400"
