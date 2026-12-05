@@ -1403,6 +1403,7 @@ ${openingQuestion}
           stationNumber={stationNumber}
           progressPercent={progressPercent}
           isCompleted={isCompleted}
+          isAdvisorReplying={isAdvisorReplying}
           aiMode={aiMode}
           showModeDropdown={showModeDropdown}
           isContextCompleted={isContextCompleted}
@@ -1417,7 +1418,6 @@ ${openingQuestion}
 
         {/* Messages Stream */}
         <AssessmentChatStream
-          key={`stream_${currentAdvisor.id}`}
           messages={activeConversation}
           currentAdvisor={currentAdvisor}
           isAdvisorReplying={isAdvisorReplying}
@@ -1480,19 +1480,19 @@ ${openingQuestion}
         onSave={handleSaveContext}
       />
 
-      {/* Confirmation Dialog for Per-Station Re-evaluation */}
+      {/* Confirmation Dialog for Global All-8-Stations Re-evaluation */}
       {onStartNewWeeklyAssessment && (
         <ConfirmDialog
           open={showWeeklyResetConfirm}
-          title="إعادة تقييم هذه المحطة"
-          description="سيتم تصفير المحطة الحالية ومسح رسائل محادثتها فقط لإعادة التقييم من جديد، مع الاحتفاظ ببقية المحطات كما هي. هل تريد المتابعة؟"
-          confirmLabel="نعم، إعادة تقييم هذه المحطة"
+          title="هل أنت متأكد من إعادة تقييم جميع المحطات الثمانية؟"
+          description="سيؤدي هذا الإجراء إلى تصفير درجات ورسائل جميع المحطات الثمانية والبدء بدورة تقييم جديدة."
+          confirmLabel="تأكيد"
           cancelLabel="إلغاء"
-          variant="warning"
+          variant="danger"
           onCancel={() => setShowWeeklyResetConfirm(false)}
           onConfirm={() => {
             setShowWeeklyResetConfirm(false);
-            handleReopenStation();
+            onStartNewWeeklyAssessment();
           }}
         />
       )}

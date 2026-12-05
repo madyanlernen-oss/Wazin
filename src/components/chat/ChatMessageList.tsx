@@ -12,6 +12,7 @@ import { FormattedChatMessage, isolateNumbersInText } from '../FormattedChatMess
 import { CrisisSupportCard, isCrisisMessage } from '../CrisisSupportCard';
 import { AdvisorConfig, ChatMessage } from '../../types/lifeBalance';
 import { AiModelMode } from './types';
+import { AdvisorAvatarBadge, DomainChatWatermark, getDomainVisualTheme } from '../onboarding/SpiritualVisuals';
 
 interface ChatMessageListProps {
   messages: ChatMessage[];
@@ -39,9 +40,19 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
   messagesEndRef,
 }) => {
   const lastUserMsgId = [...messages].reverse().find((m) => m.sender === 'user')?.id;
+  const domainTheme = getDomainVisualTheme(currentAdvisor.id);
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 bg-[#F7F6F2]/50 dark:bg-[#071318]/90 transition-colors">
+    <div
+      className={`relative flex-1 min-h-0 overflow-hidden flex flex-col transition-colors ${
+        domainTheme
+          ? domainTheme.chatSurfaceClass
+          : 'bg-[#F7F6F2]/50 dark:bg-[#071318]/90'
+      }`}
+    >
+      <DomainChatWatermark advisorId={currentAdvisor.id} />
+
+      <div className="relative z-[1] flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
       {messages.map((msg) => {
         const isUser = msg.sender === 'user';
 
@@ -51,16 +62,13 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
             className={`flex gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
           >
             {/* Avatar */}
-            <div
-              className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm flex-shrink-0 ${
-                isUser
-                  ? 'bg-[#0F6E6E] dark:bg-[#0891B2] text-white'
-                  : 'border border-black/5 dark:border-white/10'
-              }`}
-              style={!isUser ? { backgroundColor: `${currentAdvisor.themeColor}15` } : {}}
-            >
-              {isUser ? <User className="w-4 h-4" /> : currentAdvisor.avatarSvg}
-            </div>
+            {isUser ? (
+              <div className="w-8 h-8 rounded-xl flex items-center justify-center text-sm flex-shrink-0 bg-[#0F6E6E] dark:bg-[#0891B2] text-white">
+                <User className="w-4 h-4" />
+              </div>
+            ) : (
+              <AdvisorAvatarBadge advisor={currentAdvisor} size="sm" />
+            )}
 
             {/* Bubble */}
             <div className="max-w-[85%] sm:max-w-[75%] space-y-3">
@@ -208,12 +216,11 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
 
       {isLoading && (
         <div className="flex gap-3 items-start text-xs text-[#475569] dark:text-[#94A3B8]">
-          <div
-            className="w-8 h-8 rounded-xl flex items-center justify-center text-sm shadow-xs flex-shrink-0 mt-0.5"
-            style={{ backgroundColor: `${currentAdvisor.themeColor}15` }}
-          >
-            {currentAdvisor.avatarSvg}
-          </div>
+          <AdvisorAvatarBadge
+            advisor={currentAdvisor}
+            size="sm"
+            isBreathing={Boolean(domainTheme)}
+          />
           <div className="bg-white dark:bg-[#0E1D24] p-3.5 rounded-2xl rounded-tl-none border border-[#E2E8F0] dark:border-[#1E343F] shadow-sm space-y-2.5 max-w-[85%] sm:max-w-[70%]">
             <div className="flex items-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-[#0F6E6E] dark:text-[#22D3EE] flex-shrink-0" />
@@ -233,6 +240,7 @@ export const ChatMessageList: React.FC<ChatMessageListProps> = ({
       )}
 
       <div ref={messagesEndRef} />
+      </div>
     </div>
   );
 };

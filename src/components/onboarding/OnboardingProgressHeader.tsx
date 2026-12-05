@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowLeft, Check } from 'lucide-react';
 import { ADVISORS_LIST } from '../../data/advisorsData';
 import { LifeAreaId } from '../../types/lifeBalance';
+import { AdvisorAvatarBadge, getDomainVisualTheme } from './SpiritualVisuals';
 
 interface OnboardingProgressHeaderProps {
   completedCount: number;
@@ -22,6 +23,8 @@ export const OnboardingProgressHeader: React.FC<OnboardingProgressHeaderProps> =
   onSelectAdvisor,
   onNavigateToDashboard,
 }) => {
+  const activeDomainTheme = getDomainVisualTheme(ADVISORS_LIST[currentAdvisorIndex]?.id);
+
   return (
     <>
       {/* All 8 Domains Completed Milestone Banner */}
@@ -80,14 +83,31 @@ export const OnboardingProgressHeader: React.FC<OnboardingProgressHeaderProps> =
           </div>
 
           {/* Accurate Completion Progress Indicator */}
-          <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-[#F7F6F2] dark:bg-[#112028] border border-[#E2E8F0] dark:border-[#1E343F] flex-shrink-0 self-start sm:self-auto">
+          <div
+            className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border flex-shrink-0 self-start sm:self-auto transition-colors ${
+              activeDomainTheme
+                ? activeDomainTheme.progressWrapClass
+                : 'bg-[#F7F6F2] dark:bg-[#112028] border-[#E2E8F0] dark:border-[#1E343F]'
+            }`}
+          >
             <span className="text-xs font-bold text-[#334155] dark:text-[#CBD5E1]">المكتمل:</span>
-            <span dir="ltr" className="font-mono text-xs font-black px-1.5 py-0.5 rounded-md bg-white dark:bg-[#071318] text-[#0F6E6E] dark:text-[#22D3EE] border border-[#E2E8F0] dark:border-[#1E343F]">
+            <span
+              dir="ltr"
+              className={`font-mono text-xs font-black px-1.5 py-0.5 rounded-md bg-white dark:bg-[#071318] border ${
+                activeDomainTheme
+                  ? activeDomainTheme.progressChipClass
+                  : 'text-[#0F6E6E] dark:text-[#22D3EE] border-[#E2E8F0] dark:border-[#1E343F]'
+              }`}
+            >
               {completedCount} / 8
             </span>
             <div className="w-20 sm:w-28 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#0F6E6E] dark:bg-[#22D3EE] transition-all duration-300 rounded-full"
+                className={`h-full transition-all duration-300 rounded-full ${
+                  activeDomainTheme
+                    ? activeDomainTheme.progressFillClass
+                    : 'bg-[#0F6E6E] dark:bg-[#22D3EE]'
+                }`}
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -102,22 +122,31 @@ export const OnboardingProgressHeader: React.FC<OnboardingProgressHeaderProps> =
           {ADVISORS_LIST.map((advisor, index) => {
             const isAdvCompleted = completedAdvisors.includes(advisor.id);
             const isCurrent = index === currentAdvisorIndex;
+            const tabTheme = getDomainVisualTheme(advisor.id);
+
+            const tabToneClass = isCurrent
+              ? tabTheme
+                ? tabTheme.activeTabClass
+                : 'bg-[#0F6E6E] dark:bg-[#0891B2] text-white border-[#0F6E6E] dark:border-[#0891B2] shadow-sm ring-2 ring-[#0F6E6E]/20 dark:ring-[#22D3EE]/30'
+              : isAdvCompleted
+                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
+                : tabTheme
+                  ? tabTheme.inactiveTabClass
+                  : 'bg-[#F7F6F2] dark:bg-[#0B161C] text-[#334155] dark:text-[#CBD5E1] border-[#E2E8F0] dark:border-[#1E343F] hover:text-[#0F172A] dark:hover:text-[#F1F5F9] hover:bg-white dark:hover:bg-[#162734]';
 
             return (
               <button
                 key={advisor.id}
                 type="button"
                 onClick={() => onSelectAdvisor(index)}
-                className={`group relative flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer select-none text-center min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E6E] dark:focus-visible:ring-cyan-400 ${
-                  isCurrent
-                    ? 'bg-[#0F6E6E] dark:bg-[#0891B2] text-white border-[#0F6E6E] dark:border-[#0891B2] shadow-sm ring-2 ring-[#0F6E6E]/20 dark:ring-[#22D3EE]/30'
-                    : isAdvCompleted
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40'
-                    : 'bg-[#F7F6F2] dark:bg-[#0B161C] text-[#334155] dark:text-[#CBD5E1] border-[#E2E8F0] dark:border-[#1E343F] hover:text-[#0F172A] dark:hover:text-[#F1F5F9] hover:bg-white dark:hover:bg-[#162734]'
-                }`}
+                className={`group relative flex items-center justify-center gap-1.5 px-2 py-2.5 rounded-xl text-xs font-bold transition-all border cursor-pointer select-none text-center min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6E6E] dark:focus-visible:ring-cyan-400 ${tabToneClass}`}
                 title={`المحطة ${index + 1}: ${advisor.title}`}
               >
-                <span className="text-sm flex-shrink-0">{advisor.avatarSvg}</span>
+                {tabTheme ? (
+                  <AdvisorAvatarBadge advisor={advisor} size="tab" isActiveTab={isCurrent} />
+                ) : (
+                  <span className="text-sm flex-shrink-0">{advisor.avatarSvg}</span>
+                )}
                 <span className="truncate">{advisor.title.replace('الجانب ', '')}</span>
                 {isAdvCompleted ? (
                   <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />

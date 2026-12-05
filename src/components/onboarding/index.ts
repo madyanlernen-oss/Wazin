@@ -5,3 +5,4 @@ export * from './AssessmentChatStream';
 export * from './AssessmentInputBar';
 export * from './StationCelebrationModal';
 export * from './UserContextModal';
+export * from './SpiritualVisuals';

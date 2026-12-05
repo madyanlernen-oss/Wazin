@@ -2,44 +2,57 @@ import React, { useState } from 'react';
 import { ChevronDown, Check, MessageSquareHeart } from 'lucide-react';
 import { AdvisorConfig } from '../../types/lifeBalance';
 import { AiModelMode, AI_MODES } from './types';
+import { AdvisorAvatarBadge, getDomainVisualTheme } from '../onboarding/SpiritualVisuals';
 
 interface ChatRoomHeaderProps {
   currentAdvisor: AdvisorConfig;
   aiMode: AiModelMode;
   onSelectAiMode: (mode: AiModelMode) => void;
+  isLoading?: boolean;
 }
 
 export const ChatRoomHeader: React.FC<ChatRoomHeaderProps> = ({
   currentAdvisor,
   aiMode,
   onSelectAiMode,
+  isLoading = false,
 }) => {
   const [showModeDropdown, setShowModeDropdown] = useState(false);
   const currentModeConfig = AI_MODES.find((m) => m.id === aiMode) || AI_MODES[1];
+  const domainTheme = getDomainVisualTheme(currentAdvisor.id);
 
   return (
-    <div className="p-4 sm:p-5 border-b border-[#E2E8F0] dark:border-[#1E343F] bg-[#F7F6F2] dark:bg-[#0B161C] flex items-center justify-between transition-colors">
+    <div
+      className={`p-4 sm:p-5 border-b flex items-center justify-between transition-colors ${
+        domainTheme
+          ? domainTheme.stationBarClass
+          : 'bg-[#F7F6F2] dark:bg-[#0B161C] border-[#E2E8F0] dark:border-[#1E343F]'
+      }`}
+    >
       <div className="flex items-center gap-3.5">
-        <div
-          className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shadow-xs border border-black/5 dark:border-white/10 relative"
-          style={{ backgroundColor: `${currentAdvisor.themeColor}20` }}
-        >
-          {currentAdvisor.avatarSvg}
-          <span
-            className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-[#0B161C]"
-            style={{ backgroundColor: currentAdvisor.themeColor }}
-          />
-        </div>
+        <AdvisorAvatarBadge
+          advisor={currentAdvisor}
+          size="lg"
+          isBreathing={Boolean(domainTheme) && isLoading}
+          showOnlineDot={true}
+          dotBorderClassName="border-white dark:border-[#0B161C]"
+        />
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-base font-black text-[#0F172A] dark:text-[#F1F5F9]">{currentAdvisor.name}</h3>
             <span
-              className="text-[10px] font-bold px-2 py-0.5 rounded-full border"
-              style={{
-                color: currentAdvisor.themeColor,
-                borderColor: `${currentAdvisor.themeColor}35`,
-                backgroundColor: `${currentAdvisor.themeColor}10`,
-              }}
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                domainTheme ? domainTheme.badgeClass : ''
+              }`}
+              style={
+                domainTheme
+                  ? undefined
+                  : {
+                      color: currentAdvisor.themeColor,
+                      borderColor: `${currentAdvisor.themeColor}35`,
+                      backgroundColor: `${currentAdvisor.themeColor}10`,
+                    }
+              }
             >
               {currentAdvisor.badge}
             </span>

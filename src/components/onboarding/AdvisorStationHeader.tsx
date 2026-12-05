@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -9,15 +9,18 @@ import {
   ArrowLeft,
   X,
   Stethoscope,
+  MoreVertical,
 } from 'lucide-react';
 import { AdvisorConfig } from '../../types/lifeBalance';
 import { AI_MODES, AiModelMode } from '../../screens/AdvisorChatScreen';
+import { AdvisorAvatarBadge, getDomainVisualTheme } from './SpiritualVisuals';
 
 interface AdvisorStationHeaderProps {
   currentAdvisor: AdvisorConfig;
   stationNumber: number;
   progressPercent: number;
   isCompleted: boolean;
+  isAdvisorReplying?: boolean;
   aiMode: AiModelMode;
   showModeDropdown: boolean;
   isContextCompleted: boolean;
@@ -35,6 +38,7 @@ export const AdvisorStationHeader: React.FC<AdvisorStationHeaderProps> = ({
   stationNumber,
   progressPercent,
   isCompleted,
+  isAdvisorReplying = false,
   aiMode,
   showModeDropdown,
   isContextCompleted,
@@ -46,35 +50,56 @@ export const AdvisorStationHeader: React.FC<AdvisorStationHeaderProps> = ({
   onReopenStation,
   onStartNewWeeklyAssessment,
 }) => {
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+
+  useEffect(() => {
+    setShowMoreMenu(false);
+  }, [currentAdvisor.id]);
+
+  useEffect(() => {
+    if (!showMoreMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowMoreMenu(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showMoreMenu]);
+
   const currentModeConfig = AI_MODES.find((m) => m.id === aiMode) || AI_MODES[1];
+  const domainTheme = getDomainVisualTheme(currentAdvisor.id);
 
   return (
     <>
       {/* Advisor Header Bar */}
-      <div className="px-6 py-4 border-b border-[#E2E8F0] dark:border-[#1E343F] flex items-center justify-between bg-white dark:bg-[#0E1D24] flex-shrink-0 transition-colors">
-        <div className="flex items-center gap-3">
-          <div
-            className="w-11 h-11 rounded-2xl flex items-center justify-center text-2xl shadow-xs border border-black/5 relative"
-            style={{ backgroundColor: `${currentAdvisor.themeColor}15` }}
-          >
-            {currentAdvisor.avatarSvg}
-            <span
-              className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white dark:border-[#0E1D24]"
-              style={{ backgroundColor: currentAdvisor.themeColor }}
-            />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
+      <div className="px-4 sm:px-6 py-3.5 border-b border-[#E2E8F0] dark:border-[#1E343F] flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 bg-white dark:bg-[#0E1D24] flex-shrink-0 transition-colors">
+        <div className="flex items-center gap-3 min-w-0">
+          <AdvisorAvatarBadge
+            advisor={currentAdvisor}
+            size="lg"
+            isBreathing={Boolean(domainTheme) && isAdvisorReplying}
+            showOnlineDot={true}
+            dotBorderClassName="border-white dark:border-[#0E1D24]"
+          />
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base font-black text-[#0F172A] dark:text-[#F1F5F9]">
                 {currentAdvisor.name}
               </h2>
               <span
-                className="text-[10px] font-bold px-2 py-0.5 rounded-full border"
-                style={{
-                  color: currentAdvisor.themeColor,
-                  borderColor: `${currentAdvisor.themeColor}35`,
-                  backgroundColor: `${currentAdvisor.themeColor}10`,
-                }}
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  domainTheme ? domainTheme.badgeClass : ''
+                }`}
+                style={
+                  domainTheme
+                    ? undefined
+                    : {
+                        color: currentAdvisor.themeColor,
+                        borderColor: `${currentAdvisor.themeColor}35`,
+                        backgroundColor: `${currentAdvisor.themeColor}10`,
+                      }
+                }
               >
                 {currentAdvisor.badge}
               </span>
@@ -89,13 +114,13 @@ export const AdvisorStationHeader: React.FC<AdvisorStationHeaderProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap flex-shrink-0">
           {/* AI Model Mode Selector */}
           <div className="relative">
             <button
               type="button"
               onClick={onToggleModeDropdown}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all text-xs font-bold shadow-xs hover:shadow-sm cursor-pointer"
+              className="flex items-center gap-1.5 px-2.5 py-1.5 min-h-[38px] rounded-xl border transition-all text-xs font-bold shadow-xs hover:shadow-sm cursor-pointer whitespace-nowrap"
               style={{
                 backgroundColor: currentModeConfig.bgColor,
                 borderColor: `${currentModeConfig.color}40`,
@@ -179,54 +204,78 @@ export const AdvisorStationHeader: React.FC<AdvisorStationHeaderProps> = ({
           <button
             type="button"
             onClick={onOpenContextModal}
-            className={`inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 min-h-[44px] rounded-2xl border-2 transition-all shadow-xs cursor-pointer text-xs sm:text-sm font-bold ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl border transition-all shadow-xs cursor-pointer text-xs font-bold ${
               isContextCompleted
                 ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700/70 text-emerald-800 dark:text-emerald-200 hover:border-emerald-500'
                 : 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700/70 text-amber-900 dark:text-amber-200 hover:border-amber-500'
             }`}
             title="تخصيص سياق المستفيد (حالة العمل، الفئة العمرية، المعالون)"
           >
-            <User className="w-4 h-4 text-[#0F6E6E] dark:text-[#22D3EE] flex-shrink-0" />
+            <User className="w-3.5 h-3.5 text-[#0F6E6E] dark:text-[#22D3EE] flex-shrink-0" />
             <span className="font-extrabold whitespace-nowrap">سياق المستفيد</span>
             {isContextCompleted ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] sm:text-xs font-black">
-                <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-black">
+                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
                 <span className="hidden sm:inline">مكتمل</span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] sm:text-xs font-black">
-                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse flex-shrink-0" />
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-800 dark:text-amber-300 text-[10px] font-black whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse flex-shrink-0" />
                 <span>غير مكتمل</span>
               </span>
             )}
           </button>
 
-          {/* Reopen station button if completed */}
-          {isCompleted && (
-            <button
-              type="button"
-              onClick={onReopenStation}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-[#0E1D24] border border-[#CBD5E1] dark:border-[#1E343F] hover:border-[#0F6E6E] dark:hover:border-[#22D3EE] text-[#0F172A] dark:text-[#F1F5F9] text-xs font-bold transition-all shadow-xs cursor-pointer"
-              title="إعادة فتح هذه المحطة وإلغاء اعتمادها لإعادة التقييم"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-[#0F6E6E] dark:text-[#22D3EE]" />
-              <span className="hidden sm:inline">إعادة فتح المحطة</span>
-              <span className="sm:hidden">إعادة فتح</span>
-            </button>
-          )}
+          {/* Single merged secondary action button: إعادة تقييم المحطة */}
+          <button
+            type="button"
+            onClick={onReopenStation}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-xl bg-transparent hover:bg-slate-100/80 dark:hover:bg-slate-800/50 border border-slate-200/90 dark:border-slate-700/75 hover:border-slate-300 dark:hover:border-slate-600 text-slate-600 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+            title="إعادة فتح وتقييم هذه المحطة من جديد"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 flex-shrink-0" aria-hidden="true" />
+            <span>إعادة تقييم المحطة</span>
+          </button>
 
-          {/* Re-evaluate current station only */}
+          {/* Minimalist More Options menu (⋮) for global 8-station reset */}
           {onStartNewWeeklyAssessment && (
-            <button
-              type="button"
-              onClick={onStartNewWeeklyAssessment}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F7F6F2] dark:bg-[#162734] border border-[#CBD5E1] dark:border-[#1E343F] hover:border-[#0F6E6E] dark:hover:border-[#22D3EE] text-[#0F172A] dark:text-[#F1F5F9] text-xs font-bold transition-all shadow-xs cursor-pointer"
-              title="إعادة تقييم هذه المحطة فقط مع الاحتفاظ ببقية المحطات"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-[#0F6E6E] dark:text-[#22D3EE]" />
-              <span className="hidden sm:inline">إعادة تقييم هذه المحطة</span>
-              <span className="sm:hidden">تصفير المحطة</span>
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowMoreMenu((prev) => !prev)}
+                aria-haspopup="menu"
+                aria-expanded={showMoreMenu}
+                aria-label="خيارات إضافية"
+                title="خيارات إضافية"
+                className="w-[38px] h-[38px] min-w-[38px] min-h-[38px] rounded-xl bg-transparent hover:bg-slate-100/80 dark:hover:bg-slate-800/50 border border-slate-200/90 dark:border-slate-700/75 hover:border-slate-300 dark:hover:border-slate-600 text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+              >
+                <MoreVertical className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              {showMoreMenu && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowMoreMenu(false)} />
+                  <div
+                    role="menu"
+                    dir="rtl"
+                    className="absolute left-0 mt-2 w-56 bg-white dark:bg-[#0E1D24] rounded-2xl border border-[#E2E8F0] dark:border-[#1E343F] shadow-xl p-1.5 z-50 animate-fadeIn"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setShowMoreMenu(false);
+                        onStartNewWeeklyAssessment();
+                      }}
+                      className="w-full text-right px-3 py-2.5 rounded-xl flex items-center gap-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
+                      <span>إعادة تقييم كل المحطات</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -271,9 +320,21 @@ export const AdvisorStationHeader: React.FC<AdvisorStationHeaderProps> = ({
       )}
 
       {/* Assessment Progress Bar */}
-      <div className="px-6 py-2.5 bg-[#F7F6F2] dark:bg-[#0B161C] border-b border-[#E2E8F0] dark:border-[#1E343F] flex items-center justify-between gap-4 text-xs flex-shrink-0 transition-colors">
+      <div
+        className={`px-6 py-2.5 border-b flex items-center justify-between gap-4 text-xs flex-shrink-0 transition-colors ${
+          domainTheme
+            ? domainTheme.stationBarClass
+            : 'bg-[#F7F6F2] dark:bg-[#0B161C] border-[#E2E8F0] dark:border-[#1E343F]'
+        }`}
+      >
         <div className="flex items-center gap-2 min-w-0">
-          <span className="font-black text-[#0F6E6E] dark:text-[#22D3EE] text-xs flex-shrink-0 flex items-center gap-1">
+          <span
+            className={`font-black text-xs flex-shrink-0 flex items-center gap-1 ${
+              domainTheme
+                ? domainTheme.stationTitleClass
+                : 'text-[#0F6E6E] dark:text-[#22D3EE]'
+            }`}
+          >
             <Stethoscope className="w-3.5 h-3.5" />
             <span>المحطة</span>{' '}
             (<span dir="ltr" style={{ unicodeBidi: 'isolate' }} className="font-mono">
@@ -286,9 +347,17 @@ export const AdvisorStationHeader: React.FC<AdvisorStationHeaderProps> = ({
           </span>
         </div>
         <div className="flex items-center gap-2 flex-shrink-0">
-          <div className="w-24 sm:w-36 bg-slate-200 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden">
+          <div
+            className={`w-24 sm:w-36 h-2.5 rounded-full overflow-hidden ${
+              domainTheme ? domainTheme.progressTrackClass : 'bg-slate-200 dark:bg-slate-800'
+            }`}
+          >
             <div
-              className="bg-[#0F6E6E] dark:bg-[#22D3EE] h-full rounded-full transition-all duration-300"
+              className={`h-full rounded-full transition-all duration-300 ${
+                domainTheme
+                  ? domainTheme.progressFillClass
+                  : 'bg-[#0F6E6E] dark:bg-[#22D3EE]'
+              }`}
               style={{ width: `${progressPercent}%` }}
             />
           </div>

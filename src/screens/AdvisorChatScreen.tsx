@@ -872,6 +872,7 @@ export const AdvisorChatScreen: React.FC<AdvisorChatScreenProps> = ({
             currentAdvisor={currentAdvisor}
             aiMode={aiMode}
             onSelectAiMode={handleSelectAiMode}
+            isLoading={isLoading}
           />
 
           {/* Chat Messages Area */}

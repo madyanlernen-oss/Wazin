@@ -8,6 +8,7 @@ import {
 import { AdvisorConfig, LifeAreaId } from '../../types/lifeBalance';
 import { isolateNumbersInText } from '../FormattedChatMessage';
 import { StationDynamicInsights } from './clientIntelligence';
+import { AdvisorAvatarBadge } from './SpiritualVisuals';
 
 interface StationCelebrationModalProps {
   isOpen: boolean;
@@ -35,11 +36,8 @@ export const StationCelebrationModal: React.FC<StationCelebrationModalProps> = (
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fadeIn">
       <div className="bg-white dark:bg-[#0E1D24] border border-[#E2E8F0] dark:border-[#1E343F] rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl relative text-center space-y-6 transition-colors">
-        <div
-          className="w-20 h-20 mx-auto rounded-3xl flex items-center justify-center text-4xl shadow-xs border border-black/5 dark:border-white/10"
-          style={{ backgroundColor: `${currentAdvisor.themeColor}20` }}
-        >
-          {currentAdvisor.avatarSvg}
+        <div className="flex justify-center">
+          <AdvisorAvatarBadge advisor={currentAdvisor} size="xl" />
         </div>
 
         <div>

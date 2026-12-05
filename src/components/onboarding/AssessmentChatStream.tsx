@@ -4,6 +4,7 @@ import { FormattedChatMessage } from '../FormattedChatMessage';
 import { CrisisSupportCard, isCrisisMessage } from '../CrisisSupportCard';
 import { AdvisorConfig } from '../../types/lifeBalance';
 import { EvaluationChatMessage } from './clientIntelligence';
+import { AdvisorAvatarBadge, DomainChatWatermark, getDomainVisualTheme } from './SpiritualVisuals';
 
 interface AssessmentChatStreamProps {
   messages: EvaluationChatMessage[];
@@ -34,9 +35,19 @@ export const AssessmentChatStream: React.FC<AssessmentChatStreamProps> = ({
 }) => {
   const lastUserMsgId = [...messages].reverse().find((m) => m.sender === 'user')?.id;
   const lastAdvisorMsgId = [...messages].reverse().find((m) => m.sender === 'advisor')?.id;
+  const domainTheme = getDomainVisualTheme(currentAdvisor.id);
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 bg-[#F7F6F2]/60 dark:bg-[#071318]/90 transition-colors">
+    <div
+      className={`relative flex-1 min-h-0 overflow-hidden flex flex-col transition-colors ${
+        domainTheme
+          ? domainTheme.chatSurfaceClass
+          : 'bg-[#F7F6F2]/60 dark:bg-[#071318]/90'
+      }`}
+    >
+      <DomainChatWatermark advisorId={currentAdvisor.id} />
+
+      <div className="relative z-[1] flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
       {!isPrivacyDismissed && (
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/50 border border-slate-200/60 dark:border-slate-800/60 text-[11px] text-slate-500 dark:text-slate-400 select-none transition-colors">
           <span className="leading-relaxed">
@@ -61,16 +72,13 @@ export const AssessmentChatStream: React.FC<AssessmentChatStreamProps> = ({
             key={msg.id}
             className={`flex gap-3 max-w-3xl ${isAdvisor ? 'mr-auto' : 'ml-auto flex-row-reverse'}`}
           >
-            <div
-              className={`w-8 h-8 rounded-xl flex items-center justify-center text-sm flex-shrink-0 border shadow-xs ${
-                isAdvisor
-                  ? 'border-black/5 dark:border-white/10'
-                  : 'bg-[#0F6E6E] dark:bg-[#0891B2] text-white border-transparent'
-              }`}
-              style={isAdvisor ? { backgroundColor: `${currentAdvisor.themeColor}20` } : {}}
-            >
-              {isAdvisor ? currentAdvisor.avatarSvg : <User className="w-4 h-4" />}
-            </div>
+            {isAdvisor ? (
+              <AdvisorAvatarBadge advisor={currentAdvisor} size="sm" />
+            ) : (
+              <div className="w-8 h-8 rounded-xl flex items-center justify-center text-sm flex-shrink-0 border shadow-xs bg-[#0F6E6E] dark:bg-[#0891B2] text-white border-transparent">
+                <User className="w-4 h-4" />
+              </div>
+            )}
 
             <div className="max-w-[85%] sm:max-w-[75%] space-y-2">
               <div
@@ -168,21 +176,31 @@ export const AssessmentChatStream: React.FC<AssessmentChatStreamProps> = ({
       })}
 
       {isAdvisorReplying && (
-        <div className="flex gap-3 max-w-3xl mr-auto items-center animate-pulse">
+        <div className="flex gap-3 max-w-3xl mr-auto items-center">
+          <AdvisorAvatarBadge
+            advisor={currentAdvisor}
+            size="sm"
+            isBreathing={Boolean(domainTheme)}
+          />
           <div
-            className="w-8 h-8 rounded-xl flex items-center justify-center text-sm flex-shrink-0 border shadow-xs"
-            style={{ backgroundColor: `${currentAdvisor.themeColor}20` }}
+            className={`p-3 rounded-2xl border text-xs flex items-center gap-2 ${
+              domainTheme
+                ? domainTheme.typingBoxClass
+                : 'bg-white dark:bg-[#0E1D24] border-[#E2E8F0] dark:border-[#1E343F] text-[#334155] dark:text-[#CBD5E1]'
+            }`}
           >
-            {currentAdvisor.avatarSvg}
-          </div>
-          <div className="p-3 rounded-2xl bg-white dark:bg-[#0E1D24] border border-[#E2E8F0] dark:border-[#1E343F] text-xs text-[#334155] dark:text-[#CBD5E1] flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-[#0F6E6E] dark:text-[#22D3EE] animate-spin" />
+            <Sparkles
+              className={`w-3.5 h-3.5 animate-spin ${
+                domainTheme ? domainTheme.typingSpinnerClass : 'text-[#0F6E6E] dark:text-[#22D3EE]'
+              }`}
+            />
             <span>{currentAdvisor.name} يستمع إليك ويصيغ تشخيصه الطبي بعناية...</span>
           </div>
         </div>
       )}
 
       <div ref={messagesEndRef} />
+      </div>
     </div>
   );
 };
